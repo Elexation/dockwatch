@@ -3,6 +3,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"regexp"
@@ -165,10 +166,10 @@ func newestNewer(cur *semver.Version, tags []string, match func(string) bool) (s
 			continue
 		}
 		v, err := semver.NewVersion(t)
-		if err != nil || v.Compare(cur) <= 0 {
+		if err != nil || compareVersions(v, cur) <= 0 {
 			continue
 		}
-		if best == nil || v.Compare(best) > 0 {
+		if best == nil || compareVersions(v, best) > 0 {
 			best, bestTag = v, t
 		}
 	}
@@ -176,6 +177,47 @@ func newestNewer(cur *semver.Version, tags []string, match func(string) bool) (s
 		return "", ""
 	}
 	return bestTag, bumpKind(cur, best)
+}
+
+// compareVersions orders a and b as semver does, except that two like-shaped
+// suffixes on the same core compare their digit runs as numbers. Semver orders
+// a counter glued to letters ("-ls99", "-ls100") as text, which ranks the newer
+// build below the older one.
+func compareVersions(a, b *semver.Version) int {
+	pa, pb := a.Prerelease(), b.Prerelease()
+	if pa == pb || a.Major() != b.Major() || a.Minor() != b.Minor() || a.Patch() != b.Patch() ||
+		collapseDigits(pa) != collapseDigits(pb) {
+		return a.Compare(b)
+	}
+	return compareDigitRuns(pa, pb)
+}
+
+// compareDigitRuns compares the digit runs of two strings of the same shape,
+// left to right, as numbers of any length.
+func compareDigitRuns(a, b string) int {
+	i, j := 0, 0
+	for i < len(a) && j < len(b) {
+		if !isDigit(a[i]) {
+			i++
+			j++
+			continue
+		}
+		si, sj := i, j
+		for i < len(a) && isDigit(a[i]) {
+			i++
+		}
+		for j < len(b) && isDigit(b[j]) {
+			j++
+		}
+		x, y := strings.TrimLeft(a[si:i], "0"), strings.TrimLeft(b[sj:j], "0")
+		if len(x) != len(y) {
+			return cmp.Compare(len(x), len(y))
+		}
+		if c := strings.Compare(x, y); c != 0 {
+			return c
+		}
+	}
+	return 0
 }
 
 // sameScheme returns the v1 heuristic candidate predicate: tags shaped like curTag.

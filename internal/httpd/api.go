@@ -95,6 +95,10 @@ func (s *Server) validToken(r *http.Request) bool {
 }
 
 func (s *Server) apiStatus(w http.ResponseWriter, r *http.Request) {
+	// Sampled before the checks are read, so the stamp never runs ahead of the
+	// rows: a cycle ending mid-request would otherwise report itself done over
+	// results read before it finished.
+	lastCycle := s.cycleDone()
 	// Unlike the dashboard, a store error fails the request: an empty answer
 	// would read as "nothing to update".
 	checks, err := s.cfg.Store.AllChecks()
@@ -155,7 +159,7 @@ func (s *Server) apiStatus(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, statusResponse{
 		GeneratedAt: s.now().UTC(),
-		LastCycle:   s.cycleDone().UTC(),
+		LastCycle:   lastCycle.UTC(),
 		Checking:    checking,
 		Hosts:       hosts,
 		Counts:      counts,

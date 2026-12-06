@@ -129,6 +129,13 @@ func TestNewestNewer(t *testing.T) {
 		{"nothing newer", "1.24.3", []string{"1.24.3", "1.24.1", "1.0.0"}, "", ""},
 		{"same scheme only", "1.24.3-alpine",
 			[]string{"1.25.0", "1.25.0-alpine", "1.26.0-alpine"}, "1.26.0-alpine", "minor"},
+		{"glued counter grows a digit", "1.24.3-ls99",
+			[]string{"1.24.3-ls98", "1.24.3-ls99", "1.24.3-ls100", "1.24.3-ls101"}, "1.24.3-ls101", ""},
+		{"glued counter, older build is not newer", "1.24.3-ls100", []string{"1.24.3-ls99", "1.24.3-ls9"}, "", ""},
+		{"revision counter", "1.2.3-r9", []string{"1.2.3-r10", "1.2.3-r8"}, "1.2.3-r10", ""},
+		{"later run breaks the tie", "1.2.3-debian-12-r9",
+			[]string{"1.2.3-debian-12-r10", "1.2.3-debian-11-r40"}, "1.2.3-debian-12-r10", ""},
+		{"core still outranks the counter", "1.24.3-ls100", []string{"1.24.4-ls2"}, "1.24.4-ls2", "patch"},
 	}
 	for _, tc := range cases {
 		gotTag, gotKind := newestNewer(mustVer(tc.cur), tc.tags, sameScheme(tc.cur))

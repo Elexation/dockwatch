@@ -161,8 +161,10 @@ func (s *Scheduler) fire(ctx context.Context) {
 	s.passMu.Lock()
 	s.cycle(ctx, s.force.Swap(false))
 	s.passMu.Unlock()
-	s.running.Store(false)
+	// Stamp before clearing running: an API trigger that sees running=false must
+	// also see this cycle's stamp, or its 202 waits on a cycle that predates it.
 	s.lastDone.Store(time.Now().UnixNano())
+	s.running.Store(false)
 }
 
 // afterCycle absorbs a trigger that landed during the cycle (no second run) and reschedules the next automatic cycle.

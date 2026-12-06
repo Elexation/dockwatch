@@ -22,7 +22,9 @@ func (s *Server) Serve(ctx context.Context) error {
 		ReadTimeout:       10 * time.Second,
 	}
 
+	drained := make(chan struct{})
 	go func() {
+		defer close(drained)
 		<-ctx.Done()
 		shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -33,7 +35,7 @@ func (s *Server) Serve(ctx context.Context) error {
 
 	if !s.cfg.HTTPS {
 		slog.Info("web UI listening", "addr", addr, "tls", false)
-		return ignoreClosed(srv.ListenAndServe())
+		return waitClosed(srv.ListenAndServe(), drained)
 	}
 
 	certFile, keyFile, generated, err := s.resolveUICert()
@@ -53,14 +55,18 @@ func (s *Server) Serve(ctx context.Context) error {
 	}
 	listener := newTLSRedirectListener(ln, tlsCfg, s.cfg.Domain, s.cfg.TrustedProxy)
 	slog.Info("web UI listening", "addr", addr, "tls", true)
-	return ignoreClosed(srv.Serve(listener))
+	return waitClosed(srv.Serve(listener), drained)
 }
 
-func ignoreClosed(err error) error {
-	if err == http.ErrServerClosed {
-		return nil
+// waitClosed maps the shutdown sentinel to nil once the drain has finished.
+// Shutdown makes the serve call return at once, while requests still in flight
+// are finishing, so returning earlier would let the process exit under them.
+func waitClosed(err error, drained <-chan struct{}) error {
+	if err != http.ErrServerClosed {
+		return err
 	}
-	return err
+	<-drained
+	return nil
 }
 
 // healthz is the unauthenticated liveness probe: it returns 200 with no body, so
