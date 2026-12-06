@@ -32,6 +32,14 @@ var DefaultParams = Params{
 	KeyLen:  32,
 }
 
+// maxMemory (KiB, 4 times the default) and maxTime bound what a stored hash
+// may ask Verify to spend, so a corrupted record cannot exhaust the host or
+// hold the hub's few hashing slots indefinitely.
+const (
+	maxMemory = 256 * 1024
+	maxTime   = 100
+)
+
 // ErrMalformedHash reports an unparseable encoded hash; a plain mismatch is
 // ok=false with a nil error instead.
 var ErrMalformedHash = errors.New("auth: malformed argon2id hash")
@@ -85,6 +93,11 @@ func decode(encoded string) (Params, []byte, []byte, error) {
 	}
 	want, err := base64.RawStdEncoding.DecodeString(parts[5])
 	if err != nil {
+		return Params{}, nil, nil, ErrMalformedHash
+	}
+	// argon2 panics on a zero time, zero threads, or an empty salt or key, and
+	// allocates whatever memory the record asks for.
+	if p.Time < 1 || p.Time > maxTime || p.Threads < 1 || p.Memory > maxMemory || len(salt) == 0 || len(want) == 0 {
 		return Params{}, nil, nil, ErrMalformedHash
 	}
 	return p, salt, want, nil

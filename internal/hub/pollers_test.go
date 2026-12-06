@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -123,6 +124,41 @@ func TestGatherAgentOverridesHost(t *testing.T) {
 	}
 	if !status.LastOK || status.ConsecutiveFailures != 0 {
 		t.Errorf("status = %+v, want LastOK and 0 failures", status)
+	}
+}
+
+func TestFetchAgentRefusesRedirect(t *testing.T) {
+	var hits atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		_ = json.NewEncoder(w).Encode(inventory.Inventory{V: inventory.WireVersion, Docker: inventory.DockerOK})
+	}))
+	t.Cleanup(target.Close)
+	url, client := mtlsAgent(t, http.RedirectHandler(target.URL, http.StatusFound))
+
+	a := Agent{Name: "home", URL: url}
+	p := NewPoller(emptyLocal{}, []Agent{a}, client, openStore(t), quietLogger())
+	if _, _, err := p.fetchAgent(context.Background(), a); err == nil {
+		t.Error("fetchAgent followed a redirect, want the poll to fail")
+	}
+	if n := hits.Load(); n != 0 {
+		t.Errorf("redirect target was requested %d times, want 0", n)
+	}
+}
+
+func TestFetchAgentCapsResponseSize(t *testing.T) {
+	// Valid JSON the decoder would accept, were it allowed to read all of it.
+	oversized := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"x":"`)
+		_, _ = w.Write(bytes.Repeat([]byte("a"), maxInventoryBytes))
+		_, _ = io.WriteString(w, `"}`)
+	})
+	url, client := mtlsAgent(t, oversized)
+
+	a := Agent{Name: "home", URL: url}
+	p := NewPoller(emptyLocal{}, []Agent{a}, client, openStore(t), quietLogger())
+	if _, _, err := p.fetchAgent(context.Background(), a); err == nil {
+		t.Error("fetchAgent accepted a response past maxInventoryBytes, want the poll to fail")
 	}
 }
 

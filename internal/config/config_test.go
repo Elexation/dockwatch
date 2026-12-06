@@ -106,6 +106,8 @@ func TestFailFast(t *testing.T) {
 		{"agent plaintext", []string{"DW_AGENT_X_URL=http://h:1"}, "DW_AGENT_X_URL"},
 		{"agent no port", []string{"DW_AGENT_X_URL=https://h"}, "DW_AGENT_X_URL"},
 		{"agent with path", []string{"DW_AGENT_X_URL=https://h:1/x"}, "DW_AGENT_X_URL"},
+		{"agent empty query", []string{"DW_AGENT_X_URL=https://h:1?"}, "DW_AGENT_X_URL"},
+		{"agent fragment", []string{"DW_AGENT_X_URL=https://h:1#x"}, "DW_AGENT_X_URL"},
 		{"down alert no agent", []string{"DW_AGENT_Y_DOWN_ALERT=false"}, "DW_AGENT_Y_URL"},
 		{"down alert bad bool", []string{"DW_AGENT_X_URL=https://h:1", "DW_AGENT_X_DOWN_ALERT=off"}, "DW_AGENT_X_DOWN_ALERT"},
 		{"domain scheme", []string{"DW_DOMAIN=https://x.com"}, "DW_DOMAIN"},
@@ -180,6 +182,20 @@ func TestNtfyCredentialsNeverEchoed(t *testing.T) {
 	_, _, err := Load([]string{"DW_NTFY_URL=https://alice:s3cret@ntfy.lan/?x"})
 	if err == nil || strings.Contains(err.Error(), "s3cret") {
 		t.Errorf("err = %v, want a rejection that does not echo the password", err)
+	}
+}
+
+func TestURLCredentialsNeverEchoed(t *testing.T) {
+	const secret = "tk_hunter2"
+	for _, env := range []string{
+		"DW_NTFY_URL=https://ntfy.lan/?auth=" + secret,
+		"DW_NTFY_URL=https://" + secret + "@ntfy.lan",
+		"DW_AGENT_X_URL=https://admin:" + secret + "@h:7443",
+	} {
+		_, _, err := Load([]string{env})
+		if err == nil || strings.Contains(err.Error(), secret) {
+			t.Errorf("Load(%s): err = %v, want a rejection that does not echo the credential", env, err)
+		}
 	}
 }
 

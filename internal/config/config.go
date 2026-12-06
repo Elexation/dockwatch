@@ -176,7 +176,8 @@ func Load(environ []string) (*Config, []string, error) {
 
 // checkNtfy rejects an ntfy base URL or topic that would only fail at publish
 // time. Credentials belong in DW_NTFY_TOKEN, so a URL carrying them is refused,
-// and errors never echo a password.
+// and no error echoes the URL: a credential can sit in the userinfo (as the
+// username too, which Redacted keeps) or in the query.
 func checkNtfy(base, topic string) error {
 	const want = "must be http(s)://host[:port][/path]"
 	u, err := url.Parse(base)
@@ -184,12 +185,12 @@ func checkNtfy(base, topic string) error {
 		return fmt.Errorf("invalid DW_NTFY_URL: %s", want) // url.Error would echo the raw value
 	}
 	if u.User != nil {
-		return fmt.Errorf("invalid DW_NTFY_URL %q: put credentials in DW_NTFY_TOKEN, not the URL", u.Redacted())
+		return errors.New("invalid DW_NTFY_URL: put credentials in DW_NTFY_TOKEN, not the URL")
 	}
 	// An empty "?" or "#" still moves the topic out of the path at publish time.
 	if (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
 		u.RawQuery != "" || u.ForceQuery || strings.Contains(base, "#") {
-		return fmt.Errorf("invalid DW_NTFY_URL %q: %s", base, want)
+		return fmt.Errorf("invalid DW_NTFY_URL: %s", want)
 	}
 	if topic != "" && !ntfyTopicRe.MatchString(topic) {
 		return fmt.Errorf("invalid DW_NTFY_TOPIC %q: must be the bare topic name, 1-64 letters, digits, '-' or '_'", topic)
@@ -234,13 +235,16 @@ func parseAgents(env map[string]string) ([]Agent, error) {
 			continue
 		}
 		name := strings.ToLower(m[1])
+		// The value is never echoed: a rejected URL may carry a credential. An
+		// empty "?" or "#" still moves the poll route out of the path.
 		u, err := url.Parse(v)
 		if err != nil || u.Scheme != "https" || u.Hostname() == "" ||
-			u.Port() == "" || u.Path != "" || u.RawQuery != "" || u.User != nil {
-			return nil, fmt.Errorf("invalid %s %q: must be https://host:port", k, v)
+			u.Port() == "" || u.Path != "" || u.RawQuery != "" || u.User != nil ||
+			u.ForceQuery || strings.Contains(v, "#") {
+			return nil, fmt.Errorf("invalid %s: must be https://host:port", k)
 		}
 		if p, err := strconv.Atoi(u.Port()); err != nil || p < 1 || p > 65535 {
-			return nil, fmt.Errorf("invalid %s %q: port must be 1-65535", k, v)
+			return nil, fmt.Errorf("invalid %s: port must be 1-65535", k)
 		}
 		if prev, dup := seen[name]; dup {
 			return nil, fmt.Errorf("duplicate agent name %q from %s and %s", name, prev, k)

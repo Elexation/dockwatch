@@ -37,6 +37,12 @@ func TestVerifyMalformed(t *testing.T) {
 		"$argon2id$v=19$m=65536,t=3,p=4$onlysalt",
 		"$argon2i$v=19$m=65536,t=3,p=4$c2FsdA$aGFzaA",
 		"$argon2id$v=18$m=65536,t=3,p=4$c2FsdA$aGFzaA",
+		"$argon2id$v=19$m=65536,t=0,p=4$c2FsdA$aGFzaA",
+		"$argon2id$v=19$m=65536,t=3,p=0$c2FsdA$aGFzaA",
+		"$argon2id$v=19$m=4294967295,t=3,p=4$c2FsdA$aGFzaA",
+		"$argon2id$v=19$m=65536,t=4294967295,p=4$c2FsdA$aGFzaA",
+		"$argon2id$v=19$m=65536,t=3,p=4$$aGFzaA",
+		"$argon2id$v=19$m=65536,t=3,p=4$c2FsdA$",
 	} {
 		if ok, err := Verify(s, "x"); ok || err == nil {
 			t.Errorf("Verify(%q): ok=%v err=%v, want ok=false err!=nil", s, ok, err)

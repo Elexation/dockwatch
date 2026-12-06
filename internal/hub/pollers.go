@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -22,6 +23,9 @@ const (
 	// request timeout on a unix socket, so a wedged daemon would otherwise block
 	// Gather forever and stall every later cycle.
 	localReadTimeout = 10 * time.Second
+	// maxInventoryBytes caps one agent response, far above any real fleet, so a
+	// broken or hostile agent cannot fill the hub's memory inside the poll window.
+	maxInventoryBytes = 16 << 20
 )
 
 // Agent identifies one agent to poll; its own type keeps hub independent of config.
@@ -83,8 +87,14 @@ func (p *Poller) AgentInventories() []inventory.Inventory {
 }
 
 // NewClient builds the hub's mTLS dialer; the TLS 1.3 floor matches the agent.
+// It never follows a redirect: an agent has no reason to send one, and
+// following it would let a compromised agent point the hub at any URL,
+// plaintext included.
 func NewClient(cert tls.Certificate, pool *x509.CertPool) *http.Client {
 	return &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
 		Transport: &http.Transport{
 			TLSClientConfig: &tls.Config{
 				Certificates: []tls.Certificate{cert},
@@ -172,7 +182,7 @@ func (p *Poller) fetchAgent(ctx context.Context, a Agent) (inventory.Inventory, 
 		return inventory.Inventory{}, time.Time{}, fmt.Errorf("status %d", resp.StatusCode)
 	}
 	var inv inventory.Inventory
-	if err := json.NewDecoder(resp.Body).Decode(&inv); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxInventoryBytes)).Decode(&inv); err != nil {
 		return inventory.Inventory{}, time.Time{}, fmt.Errorf("decode inventory: %w", err)
 	}
 	var certNotAfter time.Time
