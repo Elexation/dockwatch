@@ -109,21 +109,16 @@ func ensureSelfSignedCert(certFile, keyFile string, now time.Time) (bool, error)
 	return true, nil
 }
 
-// certNeedsGen reports whether a fresh self-signed pair must be written: a missing
-// key or cert, or an unreadable, unparseable, or expired existing certificate.
+// certNeedsGen reports whether a fresh self-signed pair must be written: a missing,
+// unreadable or unparseable key or cert, a key that does not match the cert, or an
+// expired certificate. Loading the pair, not just finding the files, is what lets a
+// torn or half-written pair heal itself instead of failing every start.
 func certNeedsGen(certFile, keyFile string, now time.Time) bool {
-	if _, err := os.Stat(keyFile); err != nil {
-		return true
-	}
-	data, err := os.ReadFile(certFile)
+	pair, err := tls.LoadX509KeyPair(certFile, keyFile)
 	if err != nil {
 		return true
 	}
-	block, _ := pem.Decode(data)
-	if block == nil {
-		return true
-	}
-	cert, err := x509.ParseCertificate(block.Bytes)
+	cert, err := x509.ParseCertificate(pair.Certificate[0])
 	if err != nil {
 		return true
 	}

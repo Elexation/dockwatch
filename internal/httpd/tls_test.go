@@ -46,6 +46,17 @@ func TestEnsureSelfSignedCert(t *testing.T) {
 		t.Errorf("second call: gen=%v err=%v, want gen=false", gen, err)
 	}
 
+	// A torn key is regenerated too, not left to fail every start.
+	if err := os.WriteFile(keyFile, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if gen, err := ensureSelfSignedCert(certFile, keyFile, now); err != nil || !gen {
+		t.Errorf("torn key call: gen=%v err=%v, want gen=true", gen, err)
+	}
+	if _, err := tls.LoadX509KeyPair(certFile, keyFile); err != nil {
+		t.Errorf("pair after regeneration does not load: %v", err)
+	}
+
 	// An expired cert is regenerated.
 	if gen, err := ensureSelfSignedCert(certFile, keyFile, cert.NotAfter.Add(time.Hour)); err != nil || !gen {
 		t.Errorf("expired call: gen=%v err=%v, want gen=true", gen, err)

@@ -51,6 +51,19 @@ func (ca *CA) issued(leaf *x509.Certificate) bool {
 	return false
 }
 
+// bundleCAs lists every CA an agent bundle must carry, the signer first. During
+// a rollover the hub's client cert may chain to either CA, so a bundle holding
+// only the signer would make its agent reject a hub cert kept from the other.
+func (ca *CA) bundleCAs() []*x509.Certificate {
+	out := []*x509.Certificate{ca.Cert}
+	for _, c := range ca.Trusted {
+		if !c.Equal(ca.Cert) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // MintCA creates a fresh CA certificate and signing key.
 func MintCA(now time.Time) (*CA, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

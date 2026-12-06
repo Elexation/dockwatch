@@ -246,7 +246,7 @@ func remintBundle(dir string, ca *CA, a AgentRef, now time.Time, events *[]Event
 	if err != nil {
 		return err
 	}
-	bundle, err := WriteBundle(leaf, ca.Cert)
+	bundle, err := WriteBundle(leaf, ca.bundleCAs()...)
 	if err != nil {
 		return err
 	}
@@ -344,6 +344,12 @@ func writeFile(path string, data []byte, perm os.FileMode) error {
 	if err := tmp.Chmod(perm); err != nil {
 		tmp.Close()
 		return fmt.Errorf("chmod %s: %w", path, err)
+	}
+	// Without a sync, a power loss after the rename can leave an empty file,
+	// which the next start treats as fatal rather than re-minting.
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return fmt.Errorf("sync %s: %w", path, err)
 	}
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("close %s: %w", path, err)

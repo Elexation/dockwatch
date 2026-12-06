@@ -406,6 +406,34 @@ func TestBootstrapKeepsLeavesDuringRollover(t *testing.T) {
 		if len(ev) != 0 {
 			t.Errorf("newFirst=%v: events = %v, want none: leaves from the old CA still verify", newFirst, kinds(ev))
 		}
+
+		// A bundle minted mid-rollover must trust both CAs: hub.crt still chains to the old one.
+		grown := append([]AgentRef{{Name: "attic", Host: "10.0.0.6"}}, agents...)
+		if _, err := Bootstrap(dir, grown, testNow); err != nil {
+			t.Fatalf("newFirst=%v: Bootstrap with a new agent: %v", newFirst, err)
+		}
+		bundlePEM, err := os.ReadFile(filepath.Join(dir, "agents", "attic", "bundle.pem"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		bundle, err := ParseBundle(bundlePEM)
+		if err != nil {
+			t.Fatalf("newFirst=%v: ParseBundle: %v", newFirst, err)
+		}
+		if len(bundle.CAs) != 2 {
+			t.Errorf("newFirst=%v: bundle carries %d CAs, want both", newFirst, len(bundle.CAs))
+		}
+		hubPEM, err := os.ReadFile(filepath.Join(dir, "hub.crt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		hubCert, err := firstCert(hubPEM)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := verifyChain(hubCert, bundle.ClientCAPool(), x509.ExtKeyUsageClientAuth, testNow); err != nil {
+			t.Errorf("newFirst=%v: the new bundle rejects the hub's client cert: %v", newFirst, err)
+		}
 	}
 }
 
