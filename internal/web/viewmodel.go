@@ -107,6 +107,9 @@ type DashboardVM struct {
 	// inventory that got through. They have no rows, hence no group or stale
 	// marker, so without a notice they would just vanish.
 	DockerDown []HostNoticeVM
+	// Unreachable lists unreachable hosts with no rows and no DockerDown entry,
+	// such as an agent still down after a hub restart, for the same reason.
+	Unreachable []HostNoticeVM
 	// AgentNotices repeats each agent warn flag from Settings, so a wire
 	// version mismatch stays visible without opening that page.
 	AgentNotices []AgentNoticeVM

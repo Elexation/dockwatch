@@ -112,9 +112,10 @@ func BuildDashboard(invs []inventory.Inventory, checks []store.CheckResult, in D
 			NotificationsOff: in.NotificationsOff,
 			Checking:         in.Checking,
 		},
-		Groups:     groups,
-		FlatRows:   rows,
-		DockerDown: dockerDown,
+		Groups:      groups,
+		FlatRows:    rows,
+		DockerDown:  dockerDown,
+		Unreachable: unreachableHosts(in.StaleHosts, seen, dockerDown),
 	}
 	for _, a := range in.Agents {
 		for _, f := range agentFlags(a) {
@@ -127,6 +128,8 @@ func BuildDashboard(invs []inventory.Inventory, checks []store.CheckResult, in D
 		vm.EmptyMsg = "Nothing is running yet on the configured hosts."
 		if len(dockerDown) > 0 {
 			vm.EmptyMsg = "No containers could be listed while Docker is unavailable."
+		} else if len(vm.Unreachable) > 0 {
+			vm.EmptyMsg = "No containers are listed while an agent is unreachable."
 		}
 		return vm
 	}
@@ -144,6 +147,25 @@ func BuildDashboard(invs []inventory.Inventory, checks []store.CheckResult, in D
 		}
 	}
 	return vm
+}
+
+// unreachableHosts returns a notice for every stale host that would otherwise
+// leave no trace: one with no rows (withRows) and no Docker-down notice. The
+// poller's last-known inventories live in memory only, so after a hub restart
+// an agent that is still down has nothing to render.
+func unreachableHosts(stale map[string]time.Time, withRows map[string]bool, dockerDown []HostNoticeVM) []HostNoticeVM {
+	noticed := make(map[string]bool, len(dockerDown))
+	for _, d := range dockerDown {
+		noticed[d.Host] = true
+	}
+	var out []HostNoticeVM
+	for h, lastSeen := range stale {
+		if !withRows[h] && !noticed[h] {
+			out = append(out, HostNoticeVM{Host: h, Stale: true, LastSeen: lastSeen})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Host < out[j].Host })
+	return out
 }
 
 // headline names the dashboard's findings, newer tags before republished images.

@@ -437,6 +437,42 @@ func TestBuildDashboardNamesDockerDownHost(t *testing.T) {
 	assertNoBannedGlyph(t, "dashboard", buf.String())
 }
 
+func TestBuildDashboardNamesUnreachableHostWithoutRows(t *testing.T) {
+	invs := []inventory.Inventory{
+		{V: 1, Host: "local", Docker: inventory.DockerOK, Containers: []inventory.Container{
+			running("app", "team/app:1.2.3", "team/app@sha256:a", ""),
+		}},
+		{V: 1, Host: "pi4", Docker: inventory.DockerOK, Containers: []inventory.Container{
+			running("db", "team/db:1.0.0", "team/db@sha256:b", ""),
+		}},
+		{V: 1, Host: "nas", Docker: inventory.DockerUnavailable},
+	}
+	// "server" has no inventory at all: the hub restarted while it was down.
+	in := DashboardInput{LocalName: "local", StaleHosts: map[string]time.Time{
+		"server": fixedNow, "pi4": fixedNow, "nas": fixedNow, "attic": {},
+	}}
+	vm := BuildDashboard(invs, nil, in)
+	// pi4 keeps its stale rows and nas its Docker notice; only the traceless ones are named.
+	want := []HostNoticeVM{{Host: "attic", Stale: true}, {Host: "server", Stale: true, LastSeen: fixedNow}}
+	if len(vm.Unreachable) != len(want) || vm.Unreachable[0] != want[0] || vm.Unreachable[1] != want[1] {
+		t.Errorf("Unreachable = %+v, want %+v", vm.Unreachable, want)
+	}
+	var buf bytes.Buffer
+	if err := testRenderer().RenderDashboard(&buf, vm); err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	assertContains(t, "dashboard", buf.String(),
+		"<b>attic is unreachable.</b> None of its containers are listed.",
+		"<b>server is unreachable.</b> None of its containers are listed; it was last seen")
+	assertNoBannedGlyph(t, "dashboard", buf.String())
+
+	// With no rows at all, the empty message must not claim nothing is running.
+	empty := BuildDashboard(nil, nil, in)
+	if !empty.Empty || !strings.Contains(empty.EmptyMsg, "an agent is unreachable") {
+		t.Errorf("empty=%v msg=%q, want the unreachable-agent explanation", empty.Empty, empty.EmptyMsg)
+	}
+}
+
 func TestRenderCheckFailedCell(t *testing.T) {
 	invs := []inventory.Inventory{{V: 1, Host: "home", Docker: inventory.DockerOK, Containers: []inventory.Container{
 		running("app", "team/app:1.2.3", "team/app@sha256:a", ""),

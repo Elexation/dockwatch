@@ -305,7 +305,9 @@ html { scrollbar-gutter: stable; } /* pages that don't scroll would otherwise sh
   .dw-row[data-state="update"] { box-shadow: inset 3px 0 0 var(--accent), inset 0 1px 0 var(--card-edge), var(--card-shadow); }
   .dw-row[data-state="republished"] { box-shadow: inset 3px 0 0 var(--warn), inset 0 1px 0 var(--card-edge), var(--card-shadow); }
   .dw-cmain { display: contents; }
-  .dw-cname { grid-area: name; min-width: 0; font-size: 15.5px; font-weight: 650; }
+  /* The name track can shrink below an unbreakable name (underscores give no
+     break point), which would then spill over the status pill. */
+  .dw-cname { grid-area: name; min-width: 0; overflow-wrap: anywhere; font-size: 15.5px; font-weight: 650; }
   .dw-cimg { grid-area: img; margin-top: 4px; }
   .dw-mdot { grid-area: dot; align-self: center; margin-top: 0; }
   .dw-row .dw-ver { justify-self: end; }

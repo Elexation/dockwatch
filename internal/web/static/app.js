@@ -82,6 +82,9 @@
 		// and their time cell is a last-seen stamp, so leave both alone.
 		var vers = document.querySelectorAll(".dw-row:not(.stale) .dw-ver");
 		for (var i = 0; i < vers.length; i++) {
+			// The stripe and pill tint key on the row's data-state, so it moves too,
+			// or an update row stays accented under "checking…".
+			vers[i].closest(".dw-row").setAttribute("data-state", "checking");
 			vers[i].className = "dw-ver dw-checking";
 			vers[i].removeAttribute("title"); // a previous check's error, stale once rechecking
 			vers[i].setAttribute("aria-live", "polite");
@@ -113,6 +116,7 @@
 		for (var i = 0; i < rows.length; i++) {
 			var ver = rows[i].querySelector(".dw-ver.dw-checking");
 			if (!ver) continue;
+			rows[i].setAttribute("data-state", "error");
 			ver.className = "dw-ver dw-mut";
 			ver.textContent = "check failed";
 			var times = rows[i].querySelectorAll(".dw-time");

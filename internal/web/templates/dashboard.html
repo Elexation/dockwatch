@@ -10,6 +10,12 @@
 	{{- end}}
 </div>
 {{end}}
+{{range .Unreachable}}
+<div class="dw-notice" role="status">
+	<span class="dw-dot dot" aria-hidden="true"></span>
+	<span><b>{{.Host}} is unreachable.</b> None of its containers are listed{{with reltime .LastSeen}}; it was last seen {{.}}{{end}}.</span>
+</div>
+{{end}}
 {{range .AgentNotices}}
 <div class="dw-notice" role="status">
 	<span class="dw-dot dot" aria-hidden="true"></span>
