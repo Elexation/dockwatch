@@ -72,8 +72,12 @@ For a machine that is not always on, set `DW_AGENT_<NAME>_DOWN_ALERT=false` to s
 the "unreachable" notification for that agent. The dashboard still marks it
 unreachable, and every other notification about it still fires.
 
-Optional defense in depth: restrict the agent port (7443) to the hub's IP in the host
-firewall. DockWatch is secure without it (mutual TLS), but the rule is free.
+Optional defense in depth: restrict the agent port (7443) to the hub's IP. A port
+Docker publishes skips the host's ordinary firewall rules (`ufw`, the `INPUT` chain),
+so the rule has to go where Docker filters: the `DOCKER-USER` chain on the iptables
+backend. See Docker's
+[packet filtering and firewalls](https://docs.docker.com/engine/network/packet-filtering-firewalls/)
+guide. DockWatch is secure without it (mutual TLS).
 
 ## Labels
 
