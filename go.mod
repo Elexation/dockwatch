@@ -2,7 +2,7 @@ module github.com/elexation/dockwatch
 
 go 1.26.0
 
-toolchain go1.26.11
+toolchain go1.26.12
 
 require (
 	github.com/Masterminds/semver/v3 v3.5.0
@@ -10,8 +10,8 @@ require (
 	github.com/moby/moby/api v1.54.2
 	github.com/moby/moby/client v0.4.1
 	go.etcd.io/bbolt v1.4.3
-	golang.org/x/crypto v0.59.0
-	golang.org/x/net v0.63.0
+	golang.org/x/crypto v0.60.0
+	golang.org/x/net v0.64.0
 )
 
 require (
