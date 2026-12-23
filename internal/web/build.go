@@ -237,7 +237,7 @@ func agentFlags(a store.AgentStatus) []string {
 		flags = append(flags,
 			fmt.Sprintf("Update agent: agent is older (agent v%d, hub v%d).", a.LastWireV, inventory.WireVersion))
 	}
-	if !a.LastRenewalReminder.IsZero() {
+	if a.BundleStaged {
 		flags = append(flags,
 			"Renewed bundle not yet installed. Agent still serving the previous certificate.")
 	}

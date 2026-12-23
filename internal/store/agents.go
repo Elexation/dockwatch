@@ -20,7 +20,8 @@ type AgentStatus struct {
 	WireNotifiedV int `json:"wire_notified_v,omitempty"` // wire version already alerted on (once-per-detection gate)
 
 	CertNotAfter        time.Time `json:"cert_not_after,omitempty"`        // expiry of the cert served on the last OK poll
-	LastRenewalReminder time.Time `json:"last_renewal_reminder,omitempty"` // last staged-bundle alert (renewal push or weekly reminder); non-zero lights the agent's warn flag in Settings and on the dashboard
+	LastRenewalReminder time.Time `json:"last_renewal_reminder,omitempty"` // last delivered staged-bundle alert (renewal push or weekly reminder)
+	BundleStaged        bool      `json:"bundle_staged,omitempty"`         // renewed bundle not yet installed; lights the agent's warn flag in Settings and on the dashboard
 	ReissuePending      bool      `json:"reissue_pending,omitempty"`       // re-issue alert (new address or CA) not yet delivered
 }
 

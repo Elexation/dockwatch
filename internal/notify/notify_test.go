@@ -513,7 +513,66 @@ func TestCertReminderGateClearsOnInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !a.LastRenewalReminder.IsZero() {
-		t.Errorf("LastRenewalReminder = %v, want cleared; it drives the agent warn flag, which would otherwise stay lit forever", a.LastRenewalReminder)
+		t.Errorf("LastRenewalReminder = %v, want cleared; it would hold back the next renewal's first reminder", a.LastRenewalReminder)
+	}
+}
+
+func TestBundleStagedFlagIndependentOfDelivery(t *testing.T) {
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	served := base.Add(30 * 24 * time.Hour)
+	staged := base.Add(3650 * 24 * time.Hour)
+	expiry := func(string) (time.Time, bool) { return staged, true }
+
+	for _, tc := range []struct {
+		name  string
+		topic string
+	}{
+		{"notifications off", ""},
+		{"delivery failing", "topic"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeNtfy(t)
+			f.setFail(true)
+			st := openStore(t)
+			n := NewNotifier(f.client(tc.topic), st, quietLogger(), "", expiry, nil)
+			put := func(a store.AgentStatus) {
+				t.Helper()
+				if err := st.PutAgent(a); err != nil {
+					t.Fatal(err)
+				}
+			}
+			get := func() store.AgentStatus {
+				t.Helper()
+				a, _, err := st.GetAgent("home")
+				if err != nil {
+					t.Fatal(err)
+				}
+				return a
+			}
+
+			put(store.AgentStatus{Name: "home", LastOK: true, CertNotAfter: served})
+			n.NotifyAgents(context.Background(), base)
+			if !get().BundleStaged {
+				t.Error("staged bundle not flagged by the agent pass")
+			}
+
+			put(store.AgentStatus{Name: "home", LastOK: true, CertNotAfter: staged, LastRenewalReminder: base, BundleStaged: true})
+			n.NotifyAgents(context.Background(), base.Add(time.Hour))
+			if get().BundleStaged {
+				t.Error("still flagged after the agent serves the staged bundle")
+			}
+
+			// An offline agent is skipped by the agent pass, so the renewal flags it.
+			put(store.AgentStatus{Name: "home", CertNotAfter: served})
+			n.NotifyBundleRenewed(context.Background(), "home", base)
+			a := get()
+			if !a.BundleStaged {
+				t.Error("renewal did not flag the bundle")
+			}
+			if !a.LastRenewalReminder.IsZero() {
+				t.Error("undelivered renewal alert started the reminder clock")
+			}
+		})
 	}
 }
 
@@ -612,13 +671,13 @@ func TestReminderGateSurvivesUnreadableBundle(t *testing.T) {
 	f := newFakeNtfy(t)
 	st := openStore(t)
 	sent := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	if err := st.PutAgent(store.AgentStatus{Name: "home", LastOK: true, CertNotAfter: sent, LastRenewalReminder: sent}); err != nil {
+	if err := st.PutAgent(store.AgentStatus{Name: "home", LastOK: true, CertNotAfter: sent, LastRenewalReminder: sent, BundleStaged: true}); err != nil {
 		t.Fatal(err)
 	}
 	n := f.notifier(st, "", func(string) (time.Time, bool) { return time.Time{}, false })
 	n.NotifyAgents(context.Background(), sent.Add(time.Hour))
-	if a, _, _ := st.GetAgent("home"); !a.LastRenewalReminder.Equal(sent) {
-		t.Errorf("LastRenewalReminder = %v, want kept: an unreadable bundle does not prove it was installed", a.LastRenewalReminder)
+	if a, _, _ := st.GetAgent("home"); !a.LastRenewalReminder.Equal(sent) || !a.BundleStaged {
+		t.Errorf("LastRenewalReminder = %v, BundleStaged = %v, want both kept: an unreadable bundle does not prove it was installed", a.LastRenewalReminder, a.BundleStaged)
 	}
 }
 

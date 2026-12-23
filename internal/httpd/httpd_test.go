@@ -643,7 +643,7 @@ func TestDashboardNoticesAgentFlag(t *testing.T) {
 	s, st := newTestServer(t, false)
 	if err := st.PutAgent(store.AgentStatus{
 		Name: "pi4", LastOK: true, LastPoll: time.Now(), LastSuccess: time.Now(),
-		LastRenewalReminder: time.Now(),
+		BundleStaged: true,
 	}); err != nil {
 		t.Fatal(err)
 	}

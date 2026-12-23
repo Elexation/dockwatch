@@ -81,7 +81,7 @@ func TestAgentRoundTrip(t *testing.T) {
 	now := time.Now().Truncate(time.Second)
 	want := AgentStatus{
 		Name: "home", LastOK: true, LastPoll: now, LastSuccess: now, ConsecutiveFailures: 0, DownNotified: false,
-		LastWireV: 1, WireNotifiedV: 2, CertNotAfter: now.Add(time.Hour), LastRenewalReminder: now,
+		LastWireV: 1, WireNotifiedV: 2, CertNotAfter: now.Add(time.Hour), LastRenewalReminder: now, BundleStaged: true,
 	}
 	if err := s.PutAgent(want); err != nil {
 		t.Fatalf("PutAgent: %v", err)
@@ -95,7 +95,7 @@ func TestAgentRoundTrip(t *testing.T) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 	if got.LastWireV != want.LastWireV || got.WireNotifiedV != want.WireNotifiedV ||
-		!got.CertNotAfter.Equal(want.CertNotAfter) || !got.LastRenewalReminder.Equal(want.LastRenewalReminder) {
+		!got.CertNotAfter.Equal(want.CertNotAfter) || !got.LastRenewalReminder.Equal(want.LastRenewalReminder) || got.BundleStaged != want.BundleStaged {
 		t.Errorf("new fields not round-tripped: got %+v, want %+v", got, want)
 	}
 }

@@ -114,13 +114,11 @@ func (n *Notifier) NotifyUpdates(ctx context.Context, inputs []UpdateInput, now 
 // recovery on the first good poll after a down alert was sent, a
 // once-per-version wire-version mismatch, a weekly reminder while a renewed
 // bundle is staged but not yet installed, and a retry of an undelivered
-// re-issue alert. It writes whole status records, so it must never overlap the
-// pollers or the renewal pass that write the same records; the scheduler runs
-// all three serially.
+// re-issue alert. It still runs with notifications off, to keep the web UI's
+// staged-bundle flag current. It writes whole status records, so it must never
+// overlap the pollers or the renewal pass that write the same records; the
+// scheduler runs all three serially.
 func (n *Notifier) NotifyAgents(ctx context.Context, now time.Time) {
-	if !n.client.Enabled() {
-		return
-	}
 	agents, err := n.store.AllAgents()
 	if err != nil {
 		n.logger.Warn("read agent statuses", "err", err)
@@ -157,6 +155,12 @@ func (n *Notifier) agentTransitions(ctx context.Context, a store.AgentStatus, no
 	if a.LastOK && n.stagedExpiry != nil {
 		staged, ok := n.stagedExpiry(a.Name)
 		pending := ok && !a.CertNotAfter.IsZero() && a.CertNotAfter.Before(staged)
+		// An unreadable staged bundle proves nothing, so it changes neither the
+		// flag nor the reminder gate.
+		if ok && a.BundleStaged != pending {
+			a.BundleStaged = pending
+			changed = true
+		}
 		switch {
 		case pending:
 			if a.LastRenewalReminder.IsZero() || now.Sub(a.LastRenewalReminder) >= renewalReminderEvery {
@@ -166,9 +170,8 @@ func (n *Notifier) agentTransitions(ctx context.Context, a store.AgentStatus, no
 				}
 			}
 		case ok && !a.LastRenewalReminder.IsZero():
-			// Agent now serves the staged cert: clear the gate, or the reminder
-			// timestamp keeps the agent's warn flag lit forever. An unreadable
-			// staged bundle proves nothing, so it leaves the gate alone.
+			// Agent now serves the staged cert: clear the gate, so the next
+			// renewal's first reminder is not held back by this one's clock.
 			a.LastRenewalReminder = time.Time{}
 			changed = true
 		}
@@ -189,22 +192,26 @@ func (n *Notifier) agentTransitions(ctx context.Context, a store.AgentStatus, no
 }
 
 // NotifyBundleRenewed alerts that a renewed certificate bundle is ready to copy
-// to the named agent. Delivery starts the weekly staged-bundle reminder's clock,
-// so the first reminder lands a week later instead of repeating this on the next
-// cycle; a failed delivery leaves the clock unset, so that reminder is the retry.
+// to the named agent, and flags it for the web UI whether or not that alert is
+// delivered. Delivery starts the weekly staged-bundle reminder's clock, so the
+// first reminder lands a week later instead of repeating this on the next cycle;
+// a failed delivery leaves the clock unset, so that reminder is the retry.
 func (n *Notifier) NotifyBundleRenewed(ctx context.Context, agent string, now time.Time) {
-	if !n.publish(ctx, Message{
+	delivered := n.publish(ctx, Message{
 		Title: "Certificate renewed for agent " + agent,
 		Body:  fmt.Sprintf("A renewed certificate bundle for agent %q is ready. Copy it to the agent and restart it.", agent),
 		Tags:  []string{"lock"},
-	}) {
-		return
-	}
-	found, err := n.store.UpdateAgent(agent, func(a *store.AgentStatus) { a.LastRenewalReminder = now })
+	})
+	found, err := n.store.UpdateAgent(agent, func(a *store.AgentStatus) {
+		a.BundleStaged = true
+		if delivered {
+			a.LastRenewalReminder = now
+		}
+	})
 	switch {
 	case err != nil:
-		n.logger.Warn("persist renewal reminder", "agent", agent, "err", err)
-	case !found:
+		n.logger.Warn("persist staged-bundle status", "agent", agent, "err", err)
+	case !found && delivered:
 		n.logger.Warn("no stored status for agent; the first staged-bundle reminder may repeat this alert", "agent", agent)
 	}
 }

@@ -195,7 +195,7 @@ func stressDashboard() ([]inventory.Inventory, []store.CheckResult, DashboardInp
 func sampleAgents() ([]store.AgentStatus, map[string]string) {
 	agents := []store.AgentStatus{
 		{Name: "server", LastOK: true, LastPoll: ago(time.Minute), LastSuccess: ago(time.Minute), CertNotAfter: date(2026, 8, 19), LastWireV: 2},
-		{Name: "backup", LastOK: true, LastPoll: ago(5 * time.Minute), LastSuccess: ago(5 * time.Minute), CertNotAfter: date(2031, 3, 4), LastRenewalReminder: ago(24 * time.Hour)},
+		{Name: "backup", LastOK: true, LastPoll: ago(5 * time.Minute), LastSuccess: ago(5 * time.Minute), CertNotAfter: date(2031, 3, 4), BundleStaged: true},
 		// Down since well before the last attempt: the card must show the age of
 		// the last success, not of the failing poll.
 		{Name: "pi4", LastOK: false, LastPoll: ago(time.Minute), LastSuccess: ago(9 * time.Hour), CertNotAfter: date(2030, 11, 22)},
