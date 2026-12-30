@@ -100,7 +100,7 @@ func (c *Client) Digest(ctx context.Context, ref string) (string, error) {
 }
 
 func (c *Client) opts(ctx context.Context) []remote.Option {
-	return append([]remote.Option{remote.WithContext(ctx)}, c.base...)
+	return append([]remote.Option{remote.WithContext(ctx), remote.WithTransport(newGuard())}, c.base...)
 }
 
 // classify maps a transport error's HTTP status to a sentinel; other errors pass through.
