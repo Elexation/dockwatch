@@ -48,11 +48,15 @@ docker compose -f compose.hub.yml up -d
 Open `http://<host>:8080`; the first visit creates the admin account. Set
 `DW_NTFY_TOPIC` to enable [ntfy](https://ntfy.sh) notifications.
 
+This serves plain HTTP, so the admin password and session cookie cross the network
+unencrypted. Set `DW_HTTPS=true` for a self-signed certificate, or put the hub behind a
+TLS proxy as below.
+
 Forgot the admin password? Set `DW_RESET_ADMIN=true` and recreate the container
-(`docker compose up -d`; `docker compose restart` keeps the old environment), create
-the account again, then remove the variable and recreate it once more. While the
-variable is set, every start wipes the account and reopens setup to whoever reaches
-the port first.
+(`docker compose -f compose.hub.yml up -d`; a `restart` keeps the old environment),
+create the account again, then remove the variable and recreate it once more. While
+the variable is set, every start wipes the account and reopens setup to whoever
+reaches the port first.
 
 ### Behind a reverse proxy
 
@@ -81,8 +85,8 @@ guide. DockWatch is secure without it (mutual TLS).
 
 ## Labels
 
-Both labels go on the watched container (in that container's compose file), never on
-DockWatch itself:
+Both labels go on the watched container (in that container's compose file); neither is a
+hub-wide setting:
 
 - `dw.watch: "false"` excludes the container from the dashboard and all checks.
 - `dw.tags: "<regex>"` names which registry tags count as releases for that image,
@@ -121,7 +125,9 @@ TLS (`DW_HTTPS`, or a proxy with `DW_TRUSTED_PROXY`); the hub warns at startup o
   Docker status, `counts` per state, and one entry per watched container with its
   `state` (`update`, `republished`, `rate`, `error`, `current`, `local`, `auth`,
   `pending`). `checked_at` dates the registry check; on a host with
-  `reachable: false`, the running versions are as of that host's `last_seen`.
+  `reachable: false`, the running versions are as of that host's `last_seen`. After a
+  hub restart an agent reads `reachable: false`, with no containers listed, until the
+  first check reaches it.
 - `POST /api/v1/check` starts a full check like the dashboard's Check now button, at
   most once per 5 minutes (otherwise 429 with `Retry-After`, or 409 while a check is
   already running). The response carries the current `last_cycle`; the check is done
