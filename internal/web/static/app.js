@@ -147,7 +147,9 @@
 		}, 1000);
 
 		function giveUp() {
-			if (++fails < maxPollFailures) { return; }
+			// Exactly once: polls still in flight fail after the timer is cleared,
+			// and must not undo a check started since.
+			if (++fails !== maxPollFailures) { return; }
 			clearInterval(timer);
 			checkFailedUI();
 		}

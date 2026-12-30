@@ -23,9 +23,12 @@ const (
 	// request timeout on a unix socket, so a wedged daemon would otherwise block
 	// Gather forever and stall every later cycle.
 	localReadTimeout = 10 * time.Second
-	// maxInventoryBytes caps one agent response, far above any real fleet, so a
-	// broken or hostile agent cannot fill the hub's memory inside the poll window.
-	maxInventoryBytes = 16 << 20
+	// maxInventoryBytes and maxContainers cap one agent response, far above any
+	// real host, so a broken or hostile agent cannot fill the hub's memory or
+	// swamp the dashboard. The byte cap alone is not enough: an empty container
+	// is 3 bytes on the wire and far more once decoded and rendered.
+	maxInventoryBytes = 1 << 20
+	maxContainers     = 2000
 )
 
 // Agent identifies one agent to poll; its own type keeps hub independent of config.
@@ -133,6 +136,9 @@ func (p *Poller) Gather(ctx context.Context, now time.Time) []inventory.Inventor
 			actx, cancel := context.WithTimeout(ctx, p.pollTimeout)
 			defer cancel()
 			inv, certNotAfter, err := p.fetchAgent(actx, a)
+			if err != nil && ctx.Err() != nil {
+				return // the failure records the shutdown, not the agent
+			}
 			if err != nil {
 				fails, _ := p.recordAgent(a.Name, false, 0, time.Time{}, now)
 				p.logger.Warn("agent poll failed", "agent", a.Name, "consecutive_failures", fails, "err", err)
@@ -184,6 +190,9 @@ func (p *Poller) fetchAgent(ctx context.Context, a Agent) (inventory.Inventory, 
 	var inv inventory.Inventory
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxInventoryBytes)).Decode(&inv); err != nil {
 		return inventory.Inventory{}, time.Time{}, fmt.Errorf("decode inventory: %w", err)
+	}
+	if n := len(inv.Containers); n > maxContainers {
+		return inventory.Inventory{}, time.Time{}, fmt.Errorf("inventory lists %d containers, limit %d", n, maxContainers)
 	}
 	var certNotAfter time.Time
 	if resp.TLS != nil && len(resp.TLS.PeerCertificates) > 0 {

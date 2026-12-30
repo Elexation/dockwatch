@@ -32,7 +32,8 @@ type statusResponse struct {
 }
 
 // apiHost is one watched host. LastSeen is its last successful poll; on an
-// unreachable host it dates every row's running version.
+// unreachable host it dates every row's running version. An agent this process
+// has not polled yet is not reachable, since none of its rows are known.
 type apiHost struct {
 	Name      string    `json:"name"`
 	Reachable bool      `json:"reachable"`
@@ -133,7 +134,8 @@ func (s *Server) apiStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	hosts := []apiHost{{Name: local.Host, Reachable: true, Docker: local.Docker}}
 	for _, a := range agents {
-		hosts = append(hosts, apiHost{Name: a.Name, Reachable: a.LastOK, LastSeen: a.LastSuccess.UTC(), Docker: docker[a.Name]})
+		status, polled := docker[a.Name]
+		hosts = append(hosts, apiHost{Name: a.Name, Reachable: a.LastOK && polled, LastSeen: a.LastSuccess.UTC(), Docker: status})
 	}
 
 	counts := make(map[string]int)

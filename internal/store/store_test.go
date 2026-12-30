@@ -108,7 +108,7 @@ func TestPruneAgents(t *testing.T) {
 		}
 	}
 
-	// "pi" was renamed to "pi4" in the config and never polled under the old name.
+	// "pi" was renamed to "pi4" in the config and not yet polled under the new name.
 	removed, err := s.PruneAgents([]string{"home", "nas", "pi4"})
 	if err != nil {
 		t.Fatalf("PruneAgents: %v", err)

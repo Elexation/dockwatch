@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -281,13 +282,13 @@ func (s *Scheduler) runCycle(ctx context.Context, force bool) {
 // stampRepublished carries or refreshes res's republish date. On a new registry
 // digest (or a date-less record from an older schema) it fetches the registry's
 // build timestamp, falling back to the current cycle time when the publisher
-// zeroed it or the lookup failed. A transient failure (a 429, or the lookup's
-// deadline) or skipLookup instead leaves the date unset so the next check
-// fetches it again; a 429 is returned so the caller pauses further lookups.
-// Failed checks carry the previous date forward, so a registry blip never
-// resets it; a failure record has no digest to compare against, so a republish
-// landing inside such a gap keeps the older date rather than resetting on every
-// blip.
+// zeroed it, dated it in the future, or the lookup failed. A transient failure
+// (a 429, or the lookup's deadline) or skipLookup instead leaves the date unset
+// so the next check fetches it again; a 429 is returned so the caller pauses
+// further lookups. Failed checks carry the previous date forward, so a registry
+// blip never resets it; a failure record has no digest to compare against, so a
+// republish landing inside such a gap keeps the older date rather than
+// resetting on every blip.
 func (s *Scheduler) stampRepublished(ctx context.Context, ref string, prev store.CheckResult, res *store.CheckResult, now time.Time, skipLookup bool) error {
 	res.RepublishedAt = prev.RepublishedAt
 	res.RepublishedEstimated = prev.RepublishedEstimated
@@ -306,7 +307,7 @@ func (s *Scheduler) stampRepublished(ctx context.Context, ref string, prev store
 	case errors.Is(err, registry.ErrRateLimited) || (err != nil && ctx.Err() != nil):
 		res.RepublishedAt, res.RepublishedEstimated = time.Time{}, false
 		return err
-	case err == nil && created.Unix() > 0:
+	case err == nil && created.Unix() > 0 && !created.After(now):
 		res.RepublishedAt, res.RepublishedEstimated = created, false
 	default:
 		res.RepublishedAt, res.RepublishedEstimated = now, true
@@ -318,24 +319,25 @@ func (s *Scheduler) stampRepublished(ctx context.Context, ref string, prev store
 // hosts running it.
 type refAgg struct {
 	kind Kind
-	// byHost is each host's running index digest. Hosts pulling the same tag at
-	// different times hold different digests, so the republish join needs all of
-	// them, not one representative. A host with no readable repo_digest is
-	// absent, which reads as unknown rather than stale.
-	byHost    map[string]string
+	// byHost is each host's running index digests, one set per container. Hosts,
+	// or containers on one host, that pulled the same tag at different times hold
+	// different digests, so the republish join needs all of them, not one
+	// representative. A host with no readable repo_digest is absent, which reads
+	// as unknown rather than stale.
+	byHost    map[string][][]string
 	hosts     []string
 	tagFilter string // dw.tags label; smallest non-empty value wins on conflict
 }
 
-// staleHosts returns the hosts whose running digest differs from the registry's
-// current index digest, in host order.
+// staleHosts returns the hosts with a container that does not hold the
+// registry's current index digest, in host order.
 func (a *refAgg) staleHosts(registryDigest string) []string {
 	if registryDigest == "" {
 		return nil
 	}
 	var out []string
 	for _, h := range a.hosts {
-		if dig, ok := a.byHost[h]; ok && dig != registryDigest {
+		if slices.ContainsFunc(a.byHost[h], func(digs []string) bool { return !slices.Contains(digs, registryDigest) }) {
 			out = append(out, h)
 		}
 	}
@@ -343,7 +345,7 @@ func (a *refAgg) staleHosts(registryDigest string) []string {
 }
 
 // dedup collapses running, watched containers to unique image refs, accumulating
-// the hosts, each host's running digest, and the dw.tags filter per ref; a
+// the hosts, each host's running digests, and the dw.tags filter per ref; a
 // checkable classification beats LOCAL when a ref appears as both. Refs are
 // canonical (inventory.Ref), so two spellings of one image notify once.
 func (s *Scheduler) dedup(invs []inventory.Inventory) map[string]*refAgg {
@@ -356,15 +358,15 @@ func (s *Scheduler) dedup(invs []inventory.Inventory) map[string]*refAgg {
 			ref := inventory.Ref(c.Image)
 			agg, ok := out[ref]
 			if !ok {
-				agg = &refAgg{kind: Classify(c), byHost: make(map[string]string)}
+				agg = &refAgg{kind: Classify(c), byHost: make(map[string][][]string)}
 				out[ref] = agg
 			} else if agg.kind == KindLocal {
 				agg.kind = Classify(c)
 			}
 			if inv.Host != "" {
 				agg.hosts = appendUnique(agg.hosts, inv.Host)
-				if dig := runningDigest(c, ref); dig != "" {
-					agg.byHost[inv.Host] = dig
+				if digs := runningDigests(c, ref); len(digs) > 0 {
+					agg.byHost[inv.Host] = append(agg.byHost[inv.Host], digs)
 				}
 			}
 			if f := c.Labels["dw.tags"]; f != "" && f != agg.tagFilter {
@@ -382,25 +384,30 @@ func (s *Scheduler) dedup(invs []inventory.Inventory) map[string]*refAgg {
 	return out
 }
 
-// runningDigest returns the index digest the container runs for ref: the sha256
-// from the repo_digests entry whose repository matches ref, else the first
-// entry. Docker records repo_digests at the index level, so this is the value
-// comparable to the registry's top-level digest.
-func runningDigest(c inventory.Container, ref string) string {
+// runningDigests returns the index digests the container's image holds for ref:
+// the sha256 of every repo_digests entry whose repository matches ref, else of
+// the first entry. Docker records repo_digests at the index level, so these are
+// comparable to the registry's top-level digest. One image can hold several:
+// when an index is republished with this platform's image unchanged, a pull adds
+// the new digest beside the old one, so any match means current.
+func runningDigests(c inventory.Container, ref string) []string {
 	want := bareRepo(ref)
-	first := ""
+	var first, matched []string
 	for _, rd := range c.RepoDigests {
 		at := strings.IndexByte(rd, '@')
 		if at < 0 {
 			continue
 		}
 		repo, dig := rd[:at], rd[at+1:]
-		if first == "" {
-			first = dig
+		if first == nil {
+			first = []string{dig}
 		}
 		if bareRepo(repo) == want {
-			return dig
+			matched = append(matched, dig)
 		}
+	}
+	if matched != nil {
+		return matched
 	}
 	return first
 }

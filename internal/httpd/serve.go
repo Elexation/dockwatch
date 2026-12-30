@@ -20,6 +20,7 @@ func (s *Server) Serve(ctx context.Context) error {
 		Handler:           s.handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      30 * time.Second, // above hashWait plus a hash, and dockerReadTimeout
 	}
 
 	drained := make(chan struct{})

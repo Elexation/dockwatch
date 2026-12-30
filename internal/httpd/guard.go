@@ -47,7 +47,8 @@ func newAuthGuard(now func() time.Time) *authGuard {
 }
 
 // verify checks pw against encoded inside a slot. The block is checked again
-// after queueing, so requests queued during a flood cannot slip past it.
+// after queueing, so a flood gets past a new block only with the attempts
+// already in a slot: a failure counts once its handler calls failed.
 func (g *authGuard) verify(ctx context.Context, encoded, pw string) (bool, error) {
 	if err := g.throttled(); err != nil {
 		return false, err

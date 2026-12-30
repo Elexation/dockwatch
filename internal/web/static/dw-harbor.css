@@ -152,7 +152,7 @@ html { scrollbar-gutter: stable; } /* pages that don't scroll would otherwise sh
 /* A stripe marks the rows that need action; the muted states stay unmarked. */
 .dw-row[data-state="update"] { box-shadow: inset 3px 0 0 var(--accent); }
 .dw-row[data-state="republished"] { box-shadow: inset 3px 0 0 var(--warn); }
-.dw-host { grid-area: host; font-size: var(--fs-2xs); color: var(--text-2); background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; justify-self: start; }
+.dw-host { grid-area: host; font-size: var(--fs-2xs); color: var(--text-2); background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; justify-self: start; overflow-wrap: anywhere; }
 .dw-cmain { grid-area: main; padding-left: 18px; }
 /* Centred on the name's line, the first of the two in the cell. */
 .dw-mdot { grid-area: main; justify-self: start; align-self: start; width: 8px; height: 8px; margin-top: calc((var(--fs-md) * 1.45 - 8px) / 2); }
@@ -235,6 +235,7 @@ html { scrollbar-gutter: stable; } /* pages that don't scroll would otherwise sh
 .dw-reach.ok { --tone: var(--ok); }
 .dw-reach.down { --tone: var(--bad); --tone-bg: var(--bad-bg); }
 .dw-reach.nodocker { --tone: var(--warn); --tone-bg: var(--warn-bg); }
+.dw-reach.wait { --tone: var(--text-3); }
 .dw-reach .rd { background: var(--tone); }
 .dw-agent .arow { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; font-size: var(--fs-base); }
 .dw-agent .arow .al { color: var(--text-3); flex: none; }
@@ -285,13 +286,15 @@ html { scrollbar-gutter: stable; } /* pages that don't scroll would otherwise sh
     background: color-mix(in oklab, var(--bg) 85%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
   .dw-ghead .hname { font-size: var(--fs-xl); letter-spacing: 0; }
 
-  /* Health dot, name and status pill on line one; the image ref below takes the
-     full width. A bare 1fr cannot shrink below its longest unbreakable word, so
-     the name track is minmax(0, 1fr). The foot line renders only for an
-     unhealthy or starting container, or a stale row's last-seen time; lines are
-     spaced by margins, since a row gap would pad the empty foot track too. */
+  /* Health dot, name and status pill on line one; the image ref below takes
+     the full width. A bare 1fr cannot shrink below its longest unbreakable
+     word, so the name track is minmax(0, 1fr), and the pill track is capped
+     so a long version wraps instead of taking the name's space. The foot
+     line renders only for an unhealthy or starting container, or a stale
+     row's last-seen time; lines are spaced by margins, since a row gap would
+     pad the empty foot track too. */
   .dw-row, .dw-row.flat {
-    grid-template-columns: 8px minmax(0, 1fr) auto;
+    grid-template-columns: 8px minmax(0, 1fr) fit-content(60%);
     grid-template-areas: "dot name ver" ". img img" ". foot foot";
     gap: 0 10px; align-items: center; margin: 0 12px 8px; padding: 12px 14px;
     background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
@@ -310,7 +313,7 @@ html { scrollbar-gutter: stable; } /* pages that don't scroll would otherwise sh
   .dw-cname { grid-area: name; min-width: 0; overflow-wrap: anywhere; font-size: 15.5px; font-weight: 650; }
   .dw-cimg { grid-area: img; margin-top: 4px; }
   .dw-mdot { grid-area: dot; align-self: center; margin-top: 0; }
-  .dw-row .dw-ver { justify-self: end; }
+  .dw-row .dw-ver { justify-self: end; white-space: normal; overflow-wrap: anywhere; border-radius: 14px; }
   .dw-row.flat .dw-host { margin-top: 6px; }
   /* The health word keeps its own foot line on phones, off the crowded name line. */
   .dw-cname .dw-health, .dw-cell-time { display: none; }

@@ -20,7 +20,7 @@ func testRenderer() *Renderer {
 	return r
 }
 
-// sampleDashboard returns a fixture exercising every display state, the
+// sampleDashboard returns a fixture exercising every display state but error, the
 // same-image-two-hosts republished split, and both watch-gate exclusions
 // (non-running and dw.watch=false).
 func sampleDashboard() ([]inventory.Inventory, []store.CheckResult, DashboardInput) {
@@ -201,7 +201,7 @@ func sampleAgents() ([]store.AgentStatus, map[string]string) {
 		{Name: "pi4", LastOK: false, LastPoll: ago(time.Minute), LastSuccess: ago(9 * time.Hour), CertNotAfter: date(2030, 11, 22)},
 		{Name: "nas", LastOK: true, LastPoll: ago(41 * time.Minute), LastSuccess: ago(41 * time.Minute), CertNotAfter: date(2031, 1, 15)},
 	}
-	return agents, map[string]string{"nas": inventory.DockerUnavailable}
+	return agents, map[string]string{"server": inventory.DockerOK, "backup": inventory.DockerOK, "nas": inventory.DockerUnavailable}
 }
 
 func setupClean() SetupVM {

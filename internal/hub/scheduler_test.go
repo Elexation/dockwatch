@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -69,7 +70,7 @@ func TestStaleHostsSkipsUnreadableDigest(t *testing.T) {
 	p := NewPoller(emptyLocal{}, nil, nil, st, quietLogger())
 	s := NewScheduler(p, &fakeReg{}, st, quietLogger(), time.Hour, nil, nil)
 
-	// pi4 reports no repo digest (a containerd-store host): unknown, not stale.
+	// pi4 reports no repo digest (a local build or loaded image): unknown, not stale.
 	invs := []inventory.Inventory{
 		{Host: "local", Containers: []inventory.Container{
 			{Name: "nginx", Image: "nginx:latest", State: "running", RepoDigests: []string{"nginx@sha256:new"}},
@@ -527,7 +528,7 @@ func TestDedupMergesSpellings(t *testing.T) {
 	if len(refs) != 1 || !ok {
 		t.Fatalf("refs = %v, want one canonical nginx:latest", refs)
 	}
-	if len(agg.hosts) != 3 || agg.byHost["b"] != "sha256:x" {
+	if len(agg.hosts) != 3 || len(agg.byHost["b"]) != 1 || !slices.Contains(agg.byHost["b"][0], "sha256:x") {
 		t.Errorf("hosts=%v byHost=%v, want all three hosts with their digests", agg.hosts, agg.byHost)
 	}
 	if got := agg.staleHosts("sha256:x"); len(got) != 1 || got[0] != "c" {
@@ -561,4 +562,40 @@ func newPipelineScheduler(t *testing.T, local localReader, reg RegistryClient, s
 	s.imgJitter = func() time.Duration { return 0 }
 	s.sleep = func(context.Context, time.Duration) {}
 	return s
+}
+
+func TestStaleHostsMultipleDigestsAndContainers(t *testing.T) {
+	st := openStore(t)
+	p := NewPoller(emptyLocal{}, nil, nil, st, quietLogger())
+	s := NewScheduler(p, &fakeReg{}, st, quietLogger(), time.Hour, nil, nil)
+
+	run := func(name string, digests ...string) inventory.Container {
+		return inventory.Container{Name: name, Image: "nginx:latest", State: "running", RepoDigests: digests}
+	}
+	invs := []inventory.Inventory{
+		// One image under both digests: the index moved, this platform's image did not.
+		{Host: "both", Containers: []inventory.Container{run("a", "nginx@sha256:old", "nginx@sha256:new")}},
+		// The stale container comes first, so a last-one-wins join would hide it.
+		{Host: "mixed", Containers: []inventory.Container{run("a", "nginx@sha256:old"), run("b", "nginx@sha256:new")}},
+	}
+	got := s.dedup(invs)["nginx:latest"].staleHosts("sha256:new")
+	if !slices.Equal(got, []string{"mixed"}) {
+		t.Errorf("staleHosts = %v, want [mixed]", got)
+	}
+}
+
+func TestStampRepublishedRejectsFutureDate(t *testing.T) {
+	ref := "nginx:latest"
+	future := time.Date(9999, 12, 31, 23, 59, 59, 0, time.FixedZone("", -12*3600)) // year 10000 in UTC, which JSON cannot encode
+	st := openStore(t)
+	s := newPipelineScheduler(t, emptyLocal{}, &fakeReg{created: map[string]time.Time{ref: future}}, st)
+
+	now := time.Now()
+	res := store.CheckResult{Ref: ref, Status: store.StatusOK, RegistryDigest: "sha256:new"}
+	if err := s.stampRepublished(context.Background(), ref, store.CheckResult{}, &res, now, false); err != nil {
+		t.Fatal(err)
+	}
+	if !res.RepublishedAt.Equal(now) || !res.RepublishedEstimated {
+		t.Errorf("RepublishedAt = %v estimated=%v, want the check time, estimated", res.RepublishedAt, res.RepublishedEstimated)
+	}
 }

@@ -22,6 +22,7 @@ type DashboardInput struct {
 	// containers still render, from the poller's last-known inventory, so
 	// presence here is what tells a reader those rows are a past snapshot.
 	StaleHosts map[string]time.Time
+	Unpolled   []string            // agents this hub process has not polled yet
 	Agents     []store.AgentStatus // stored agent statuses; their warn flags become notices
 }
 
@@ -116,6 +117,7 @@ func BuildDashboard(invs []inventory.Inventory, checks []store.CheckResult, in D
 		FlatRows:    rows,
 		DockerDown:  dockerDown,
 		Unreachable: unreachableHosts(in.StaleHosts, seen, dockerDown),
+		Unpolled:    in.Unpolled,
 	}
 	for _, a := range in.Agents {
 		for _, f := range agentFlags(a) {
@@ -130,6 +132,8 @@ func BuildDashboard(invs []inventory.Inventory, checks []store.CheckResult, in D
 			vm.EmptyMsg = "No containers could be listed while Docker is unavailable."
 		} else if len(vm.Unreachable) > 0 {
 			vm.EmptyMsg = "No containers are listed while an agent is unreachable."
+		} else if len(vm.Unpolled) > 0 {
+			vm.EmptyMsg = "No containers are listed until the first check finishes."
 		}
 		return vm
 	}
@@ -201,12 +205,14 @@ var tallyStates = []struct {
 }
 
 // BuildAgentCards maps stored agent statuses into the Settings agent cards;
-// reachability resolves unreachable over Docker-unavailable over reachable.
-// docker maps agent names to the Docker status of the last inventory that got
-// through, so it says nothing about an agent that is down now.
+// reachability resolves unreachable over not polled yet over Docker-unavailable
+// over reachable. docker maps agent names to the Docker status of the last
+// inventory that got through, so it says nothing about an agent that is down
+// now, and an agent it lacks has not been polled by this hub process.
 func BuildAgentCards(agents []store.AgentStatus, docker map[string]string) []AgentCardVM {
 	var cards []AgentCardVM
 	for _, a := range agents {
+		dockerStatus, polled := docker[a.Name]
 		card := AgentCardVM{
 			Name:         a.Name,
 			LastSuccess:  a.LastSuccess,
@@ -216,7 +222,9 @@ func BuildAgentCards(agents []store.AgentStatus, docker map[string]string) []Age
 		switch {
 		case !a.LastOK:
 			card.ReachClass, card.ReachLabel = "down", "unreachable"
-		case docker[a.Name] == inventory.DockerUnavailable:
+		case !polled:
+			card.ReachClass, card.ReachLabel = "wait", "not polled yet"
+		case dockerStatus == inventory.DockerUnavailable:
 			card.ReachClass, card.ReachLabel = "nodocker", "Docker unavailable"
 		default:
 			card.ReachClass, card.ReachLabel = "ok", "reachable"
@@ -282,23 +290,27 @@ func relativeTime(now, t time.Time) string {
 	}
 }
 
-// runningIndexDigest returns the index digest the container runs for ref (matching
-// repo_digests entry, else first). Duplicated from internal/hub to stay off its deps.
-func runningIndexDigest(c inventory.Container, ref string) string {
+// runningIndexDigests returns the index digests the container's image holds for
+// ref (every matching repo_digests entry, else the first). Duplicated from
+// internal/hub to stay off its deps.
+func runningIndexDigests(c inventory.Container, ref string) []string {
 	want := bareRepo(ref)
-	first := ""
+	var first, matched []string
 	for _, rd := range c.RepoDigests {
 		at := strings.IndexByte(rd, '@')
 		if at < 0 {
 			continue
 		}
 		repo, dig := rd[:at], rd[at+1:]
-		if first == "" {
-			first = dig
+		if first == nil {
+			first = []string{dig}
 		}
 		if bareRepo(repo) == want {
-			return dig
+			matched = append(matched, dig)
 		}
+	}
+	if matched != nil {
+		return matched
 	}
 	return first
 }

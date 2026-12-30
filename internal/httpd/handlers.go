@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -347,9 +348,8 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Error("read agents", "err", err)
 	}
-	invs := []inventory.Inventory{inv}
-	invs = append(invs, s.agentInventories()...)
-	vm := web.BuildDashboard(invs, checks, web.DashboardInput{
+	remote := s.agentInventories()
+	vm := web.BuildDashboard(append([]inventory.Inventory{inv}, remote...), checks, web.DashboardInput{
 		LocalName:        s.cfg.LocalName,
 		Theme:            themeFrom(r),
 		Layout:           layoutFrom(r),
@@ -357,6 +357,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		NotificationsOff: s.cfg.NotificationsOff,
 		Checking:         s.checking(),
 		StaleHosts:       staleOf(agents),
+		Unpolled:         unpolledOf(agents, remote),
 		Agents:           agents,
 	})
 	if err := s.cfg.Renderer.RenderDashboard(w, vm); err != nil {
@@ -423,6 +424,19 @@ func staleOf(agents []store.AgentStatus) map[string]time.Time {
 	for _, a := range agents {
 		if !a.LastOK {
 			out[a.Name] = a.LastSuccess
+		}
+	}
+	return out
+}
+
+// unpolledOf names the agents whose stored status is reachable but that have no
+// inventory in remote. Inventories live in memory only, so after a hub restart
+// such an agent would otherwise vanish from the dashboard without a word.
+func unpolledOf(agents []store.AgentStatus, remote []inventory.Inventory) []string {
+	var out []string
+	for _, a := range agents {
+		if a.LastOK && !slices.ContainsFunc(remote, func(inv inventory.Inventory) bool { return inv.Host == a.Name }) {
+			out = append(out, a.Name)
 		}
 	}
 	return out

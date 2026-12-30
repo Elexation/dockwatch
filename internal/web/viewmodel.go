@@ -5,6 +5,7 @@
 package web
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -110,6 +111,9 @@ type DashboardVM struct {
 	// Unreachable lists unreachable hosts with no rows and no DockerDown entry,
 	// such as an agent still down after a hub restart, for the same reason.
 	Unreachable []HostNoticeVM
+	// Unpolled lists agents reachable before a hub restart and not polled since,
+	// which have no rows yet for the same reason.
+	Unpolled []string
 	// AgentNotices repeats each agent warn flag from Settings, so a wire
 	// version mismatch stays visible without opening that page.
 	AgentNotices []AgentNoticeVM
@@ -131,8 +135,8 @@ type HostNoticeVM struct {
 // AgentCardVM is one agent's card in the Settings agents section.
 type AgentCardVM struct {
 	Name         string
-	ReachClass   string // "ok", "down", or "nodocker"
-	ReachLabel   string // "reachable", "unreachable", or "Docker unavailable"
+	ReachClass   string // "ok", "down", "nodocker", or "wait"
+	ReachLabel   string // "reachable", "unreachable", "Docker unavailable", or "not polled yet"
 	LastSuccess  time.Time
 	CertNotAfter time.Time
 	Flags        []string // warn-flag texts
@@ -176,7 +180,7 @@ type LoginVM struct {
 
 // deriveState resolves a row's version-cell state. The republished
 // check is a per-row join: shared check digest vs this container's
-// own running index digest, so one image can split across hosts.
+// own running index digests, so one image can split across hosts.
 // It applies to DIGEST and SEMVER alike (a pinned tag can be republished
 // too); a newer tag outranks it.
 func deriveState(c inventory.Container, ch store.CheckResult, found bool) DisplayState {
@@ -206,11 +210,11 @@ func deriveState(c inventory.Container, ch store.CheckResult, found bool) Displa
 	// A container with no repo digest is a local build or loaded image sharing
 	// the ref with a pulled one. The notifier's join treats it as unknown, so a
 	// DIGEST verdict here would claim a currency nothing proves.
-	run := runningIndexDigest(c, ch.Ref)
-	if run == "" && ch.Kind == "DIGEST" {
+	run := runningIndexDigests(c, ch.Ref)
+	if len(run) == 0 && ch.Kind == "DIGEST" {
 		return StateLocal
 	}
-	if ch.RegistryDigest != "" && run != "" && run != ch.RegistryDigest {
+	if ch.RegistryDigest != "" && len(run) > 0 && !slices.Contains(run, ch.RegistryDigest) {
 		return StateRepublished
 	}
 	return StateCurrent

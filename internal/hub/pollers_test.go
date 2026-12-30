@@ -328,3 +328,36 @@ func TestGatherAgentTimeout(t *testing.T) {
 		t.Error("want LastOK=false after timeout")
 	}
 }
+
+func TestFetchAgentCapsContainerCount(t *testing.T) {
+	for _, tc := range []struct {
+		n       int
+		wantErr bool
+	}{{maxContainers, false}, {maxContainers + 1, true}} {
+		inv := inventory.Inventory{V: inventory.WireVersion, Docker: inventory.DockerOK, Containers: make([]inventory.Container, tc.n)}
+		url, client := mtlsAgent(t, inventoryHandler(inv))
+		a := Agent{Name: "home", URL: url}
+		p := NewPoller(emptyLocal{}, []Agent{a}, client, openStore(t), quietLogger())
+		if _, _, err := p.fetchAgent(context.Background(), a); (err != nil) != tc.wantErr {
+			t.Errorf("%d containers: err = %v, want error %v", tc.n, err, tc.wantErr)
+		}
+	}
+}
+
+func TestGatherShutdownIsNotAnAgentFailure(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	url, client := mtlsAgent(t, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		cancel()
+		<-r.Context().Done()
+	}))
+	st := openStore(t)
+	if err := st.PutAgent(store.AgentStatus{Name: "home", LastOK: true}); err != nil {
+		t.Fatal(err)
+	}
+	p := NewPoller(emptyLocal{}, []Agent{{Name: "home", URL: url}}, client, st, quietLogger())
+	p.Gather(ctx, time.Now())
+
+	if status, _, _ := st.GetAgent("home"); !status.LastOK || status.ConsecutiveFailures != 0 {
+		t.Errorf("status = %+v, want it untouched by a shutdown", status)
+	}
+}

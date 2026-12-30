@@ -321,3 +321,24 @@ func TestAPICheckRejectsCrossOriginBrowser(t *testing.T) {
 		t.Fatalf("cross-site POST: code=%d calls=%d, want 403 and 0", rec.Code, calls)
 	}
 }
+
+func TestAPIStatusUnpolledAgentIsNotReachable(t *testing.T) {
+	s, st := newAPIServer(t, nil)
+	if err := st.PutAgent(store.AgentStatus{Name: "nas", LastOK: true, LastSuccess: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	got := decodeStatus(t, apiDo(s, "GET", "/api/v1/status", "Bearer "+testToken))
+	if len(got.Hosts) != 2 || got.Hosts[1].Name != "nas" || got.Hosts[1].Reachable {
+		t.Errorf("hosts = %+v, want nas unreachable: none of its containers are known yet", got.Hosts)
+	}
+}
+
+func TestDashboardNoticesUnpolledAgent(t *testing.T) {
+	s, st := newTestServer(t, false)
+	if err := st.PutAgent(store.AgentStatus{Name: "nas", LastOK: true, LastSuccess: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if body := do(s, "GET", "/", nil, loginSession(t, s, st)).Body.String(); !strings.Contains(body, "nas has not been polled yet") {
+		t.Error("dashboard says nothing about an agent whose containers it cannot list")
+	}
+}

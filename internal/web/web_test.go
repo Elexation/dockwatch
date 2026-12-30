@@ -722,3 +722,31 @@ func equal(a, b []string) bool {
 	}
 	return true
 }
+
+func TestDeriveStateAnyDigestIsCurrent(t *testing.T) {
+	ch := store.CheckResult{Ref: "nginx:latest", Kind: "DIGEST", Status: store.StatusOK, RegistryDigest: "sha256:new", CheckedAt: fixedNow}
+	c := running("nginx", "nginx:latest", "nginx@sha256:old", "")
+	if got := deriveState(c, ch, true); got != StateRepublished {
+		t.Errorf("old digest only: %v, want republished", got)
+	}
+	c.RepoDigests = append(c.RepoDigests, "nginx@sha256:new")
+	if got := deriveState(c, ch, true); got != StateCurrent {
+		t.Errorf("old and new digests: %v, want current; pulling again would never clear it", got)
+	}
+}
+
+func TestRenderDashboardUnpolledAgent(t *testing.T) {
+	vm := BuildDashboard(nil, nil, DashboardInput{Unpolled: []string{"nas"}})
+	var b strings.Builder
+	if err := testRenderer().RenderDashboard(&b, vm); err != nil {
+		t.Fatal(err)
+	}
+	assertContains(t, "dashboard", b.String(), "nas has not been polled yet", "until the first check finishes")
+}
+
+func TestBuildAgentCardsNotPolledYet(t *testing.T) {
+	cards := BuildAgentCards([]store.AgentStatus{{Name: "nas", LastOK: true}}, nil)
+	if got := cards[0].ReachClass; got != "wait" {
+		t.Errorf("reach = %q, want wait: the stored status predates this hub process", got)
+	}
+}
