@@ -42,10 +42,17 @@ type Client struct {
 }
 
 // NewClient builds an ntfy client for baseURL/topic. A nil hc gets a default
-// client with a bounded timeout. token, when set, is sent as a Bearer header.
+// client with a bounded timeout that refuses redirects: following one can turn
+// the POST into a GET, whose 200 would count an undelivered message as sent.
+// token, when set, is sent as a Bearer header.
 func NewClient(baseURL, topic, token string, hc *http.Client) *Client {
 	if hc == nil {
-		hc = &http.Client{Timeout: ntfyTimeout}
+		hc = &http.Client{
+			Timeout: ntfyTimeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		}
 	}
 	return &Client{
 		url:   strings.TrimRight(baseURL, "/"),

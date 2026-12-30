@@ -281,3 +281,30 @@ func TestUnknownVarWarns(t *testing.T) {
 		t.Errorf("warnings = %v, want DW_INTERVUL warning", warns)
 	}
 }
+
+func TestNtfyURLPortRange(t *testing.T) {
+	for _, port := range []string{"0", "99999"} {
+		if _, _, err := Load([]string{"DW_NTFY_URL=https://ntfy.lan:" + port}); err == nil || !strings.Contains(err.Error(), "DW_NTFY_URL") {
+			t.Errorf("port %s: err = %v, want a DW_NTFY_URL error", port, err)
+		}
+	}
+}
+
+func TestRejectedNtfyTopicNeverEchoed(t *testing.T) {
+	const topic = "https://ntfy.lan/private-topic"
+	_, _, err := Load([]string{"DW_NTFY_TOPIC=" + topic})
+	if err == nil || strings.Contains(err.Error(), "private-topic") {
+		t.Errorf("err = %v, want a rejection that does not echo the value", err)
+	}
+}
+
+func TestAgentNameIsAPlainDirectory(t *testing.T) {
+	for _, name := range []string{".", "..", "../X", "A/B", `A\B`} {
+		if _, _, err := Load([]string{"DW_AGENT_" + name + "_URL=https://h:1"}); err == nil {
+			t.Errorf("agent name %q accepted; its key would be written outside certs/agents/<name>", name)
+		}
+	}
+	if _, _, err := Load([]string{"DW_AGENT_NAS.LAN_URL=https://h:1"}); err != nil {
+		t.Errorf("dotted name: %v, want accepted", err)
+	}
+}

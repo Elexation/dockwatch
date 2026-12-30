@@ -56,10 +56,9 @@ func ParseBundle(pemBytes []byte) (*Bundle, error) {
 	if err := verifyKeyPossession(leaf, key); err != nil {
 		return nil, err
 	}
-	// Structural coherence: the leaf must chain to a bundled CA. Checked at the
-	// leaf's own NotBefore so this is a chain check, not a validity check (the
-	// TLS handshake enforces validity at connection time).
-	if err := verifyChain(leaf, NewCertPool(cas), x509.ExtKeyUsageServerAuth, leaf.NotBefore); err != nil {
+	// Structural coherence: the leaf must chain to a bundled CA. The TLS
+	// handshake enforces validity at connection time.
+	if err := chainsToAny(leaf, cas, x509.ExtKeyUsageServerAuth); err != nil {
 		return nil, fmt.Errorf("bundle leaf does not chain to its CA: %w", err)
 	}
 	return &Bundle{

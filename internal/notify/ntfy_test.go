@@ -105,3 +105,20 @@ func TestPublishOmitsEmptyOptionalHeaders(t *testing.T) {
 		}
 	}
 }
+
+func TestPublishRefusesRedirect(t *testing.T) {
+	var hit bool
+	mux := http.NewServeMux()
+	mux.Handle("POST /t", http.RedirectHandler("/moved", http.StatusMovedPermanently))
+	mux.HandleFunc("/moved", func(http.ResponseWriter, *http.Request) { hit = true })
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := NewClient(srv.URL, "t", "", nil) // nil: the client production uses
+	if err := c.Publish(context.Background(), Message{Body: "x"}); err == nil {
+		t.Error("Publish = nil after a redirect; the message was never delivered")
+	}
+	if hit {
+		t.Error("the redirect was followed")
+	}
+}

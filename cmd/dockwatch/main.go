@@ -343,12 +343,13 @@ func stagedExpiry(certsDir string) func(agent string) (time.Time, bool) {
 
 // handleCertEvents logs every PKI event and turns the agent-facing ones into
 // notifications. The hub's own client-cert renewal (Name=="") stays log-only:
-// agents verify the CA chain, not the specific cert, so no operator action is
-// needed. CA-key-missing is a standing condition rather than a one-off event,
-// re-emitted by every daily renewal pass while the key is away, so it is
-// collapsed into one message and gated on stored state. complete is false when
-// Bootstrap stopped on an error before reaching every agent; such a pass cannot
-// prove the condition cleared, so it never clears the gate.
+// agents verify the CA chain, not the specific cert, so they need nothing. The
+// running hub keeps its old cert until it restarts. CA-key-missing is a
+// standing condition rather than a one-off event, re-emitted by every daily
+// renewal pass while the key is away, so it is collapsed into one message and
+// gated on stored state. complete is false when Bootstrap stopped on an error
+// before reaching every agent; such a pass cannot prove the condition cleared,
+// so it never clears the gate.
 func handleCertEvents(ctx context.Context, events []pki.Event, complete bool, n *notify.Notifier, st *store.Store) {
 	var caKeyMissing []string
 	for _, e := range events {

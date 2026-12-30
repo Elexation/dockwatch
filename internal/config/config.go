@@ -177,7 +177,8 @@ func Load(environ []string) (*Config, []string, error) {
 // checkNtfy rejects an ntfy base URL or topic that would only fail at publish
 // time. Credentials belong in DW_NTFY_TOKEN, so a URL carrying them is refused,
 // and no error echoes the URL: a credential can sit in the userinfo (as the
-// username too, which Redacted keeps) or in the query.
+// username too, which Redacted keeps) or in the query. Nor the topic, since the
+// whole URL gets pasted there.
 func checkNtfy(base, topic string) error {
 	const want = "must be http(s)://host[:port][/path]"
 	u, err := url.Parse(base)
@@ -192,8 +193,13 @@ func checkNtfy(base, topic string) error {
 		u.RawQuery != "" || u.ForceQuery || strings.Contains(base, "#") {
 		return fmt.Errorf("invalid DW_NTFY_URL: %s", want)
 	}
+	if u.Port() != "" {
+		if p, err := strconv.Atoi(u.Port()); err != nil || p < 1 || p > 65535 {
+			return errors.New("invalid DW_NTFY_URL: port must be 1-65535")
+		}
+	}
 	if topic != "" && !ntfyTopicRe.MatchString(topic) {
-		return fmt.Errorf("invalid DW_NTFY_TOPIC %q: must be the bare topic name, 1-64 letters, digits, '-' or '_'", topic)
+		return errors.New("invalid DW_NTFY_TOPIC: must be the bare topic name, 1-64 letters, digits, '-' or '_'")
 	}
 	return nil
 }
@@ -235,6 +241,10 @@ func parseAgents(env map[string]string) ([]Agent, error) {
 			continue
 		}
 		name := strings.ToLower(m[1])
+		// The name is also a directory under certs/agents.
+		if name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
+			return nil, fmt.Errorf("invalid %s: the agent name cannot be \".\" or \"..\" or contain a slash", k)
+		}
 		// The value is never echoed: a rejected URL may carry a credential. An
 		// empty "?" or "#" still moves the poll route out of the path.
 		u, err := url.Parse(v)

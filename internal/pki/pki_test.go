@@ -542,3 +542,31 @@ func TestWriteFileOverwriteLeavesNoTemp(t *testing.T) {
 		t.Fatalf("dir contents = %v, want exactly [k.pem]", names)
 	}
 }
+
+func TestParseBundleLeafOlderThanCA(t *testing.T) {
+	ca, err := MintCA(testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := MintCA(testNow.Add(-365 * 24 * time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Minted within the backdate window of the CA, as with one made by hand.
+	leaf, err := ca.MintAgentServer(testNow.Add(-time.Hour), "192.0.2.10")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyPEM, err := keyToPEM(leaf.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle := append(certToPEM(leaf.Cert), keyPEM...)
+	bundle = append(bundle, certToPEM(other.Cert)...)
+	if _, err := ParseBundle(bundle); err == nil {
+		t.Error("accepted a leaf no bundled CA signed")
+	}
+	if _, err := ParseBundle(append(bundle, certToPEM(ca.Cert)...)); err != nil {
+		t.Errorf("ParseBundle: %v, want accepted: both certs are valid today", err)
+	}
+}

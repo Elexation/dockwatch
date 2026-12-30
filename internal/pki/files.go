@@ -297,9 +297,9 @@ func caKeyMissingEvent(detail, name string) Event {
 	}
 }
 
-// writeCA and writeHub write the key before the cert. The cert's presence and
-// expiry decide whether to re-mint, so a crash between the two writes leaves a
-// state the next Bootstrap repairs or names, never a cert with no usable key.
+// writeCA and writeHub write the key before the cert, so a crash between the two
+// writes leaves a state the next Bootstrap repairs or names. An overwritten hub
+// pair can be left mismatched, which only ensureHubCert's key check catches.
 func writeCA(dir string, ca *CA) error {
 	if err := os.MkdirAll(dir, dirPerm); err != nil {
 		return fmt.Errorf("create certs dir: %w", err)

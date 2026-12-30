@@ -42,6 +42,23 @@ func verifyChain(leaf *x509.Certificate, pool *x509.CertPool, usage x509.ExtKeyU
 	return err
 }
 
+// chainsToAny checks that leaf chains to one of cas and satisfies usage, whatever
+// the current date. Each CA is tried at the first moment both certs are valid,
+// because leaves are backdated and can start before a CA that is not.
+func chainsToAny(leaf *x509.Certificate, cas []*x509.Certificate, usage x509.ExtKeyUsage) error {
+	var err error
+	for _, ca := range cas {
+		at := leaf.NotBefore
+		if ca.NotBefore.After(at) {
+			at = ca.NotBefore
+		}
+		if err = verifyChain(leaf, NewCertPool([]*x509.Certificate{ca}), usage, at); err == nil {
+			return nil
+		}
+	}
+	return err
+}
+
 // sanMatches reports whether cert's SANs include host (matched as an IP if host
 // parses as one, otherwise as a case-insensitive DNS name, as TLS matches it).
 func sanMatches(cert *x509.Certificate, host string) bool {
