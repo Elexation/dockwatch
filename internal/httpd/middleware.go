@@ -1,12 +1,43 @@
 package httpd
 
 import (
+	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/elexation/dockwatch/internal/auth"
 	"github.com/elexation/dockwatch/internal/store"
 )
+
+// secureHeaders sets the browser protection headers on every response.
+func (s *Server) secureHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", contentPolicy)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		// Proxy only: with DW_HTTPS it would break plain HTTP services on other ports of this host.
+		if s.cfg.TrustedProxy {
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// clientAddr returns the visitor's address for logging.
+func (s *Server) clientAddr(r *http.Request) string {
+	if s.cfg.TrustedProxy {
+		// The proxy appends last; a client can forge the earlier entries.
+		if fwd := r.Header.Values("X-Forwarded-For"); len(fwd) > 0 {
+			last := fwd[len(fwd)-1]
+			return strings.TrimSpace(last[strings.LastIndexByte(last, ',')+1:])
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
 
 // requireSession admits only requests with a valid session cookie, redirecting
 // the rest to the entry page; a valid session has its expiry slid forward.

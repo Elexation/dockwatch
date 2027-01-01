@@ -21,6 +21,9 @@ const (
 	layoutCookie  = "dw_layout"
 	defaultTTL    = 30 * 24 * time.Hour // sliding session lifetime
 	maxBodyBytes  = 16 << 10            // every POST is a short form or empty
+
+	// Allows own script, styles and requests only, and no framing.
+	contentPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 )
 
 // LocalReader is the dashboard's slice of inventory.Reader (an interface for testing).
@@ -114,7 +117,7 @@ func (s *Server) routes() {
 	}
 	// SameSite=Strict still sends the session cookie from sibling subdomains;
 	// the cross-origin check rejects those POSTs too.
-	s.handler = http.MaxBytesHandler(http.NewCrossOriginProtection().Handler(mux), maxBodyBytes)
+	s.handler = s.secureHeaders(http.MaxBytesHandler(http.NewCrossOriginProtection().Handler(mux), maxBodyBytes))
 }
 
 // Handler returns the routed handler.

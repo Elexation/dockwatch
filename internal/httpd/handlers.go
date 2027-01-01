@@ -152,6 +152,7 @@ func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	if !ok {
 		s.guard.failed()
+		slog.Warn("sign-in failed", "from", s.clientAddr(r))
 		w.WriteHeader(http.StatusUnauthorized)
 		s.renderLogin(w, web.LoginVM{Theme: themeFrom(r), Banner: "Incorrect username or password", Fields: loginFields(username)})
 		return

@@ -421,6 +421,49 @@ func TestLoginThrottlesRepeatedFailures(t *testing.T) {
 	wantRedirect(t, do(s, "POST", "/login", right), "/")
 }
 
+func TestSecurityHeadersOnEveryResponse(t *testing.T) {
+	s, _ := newTestServer(t, false)
+	for _, path := range []string{"/", "/setup", "/static/app.js", "/missing"} {
+		h := do(s, "GET", path, nil).Header()
+		if h.Get("Content-Security-Policy") != contentPolicy || h.Get("X-Content-Type-Options") != "nosniff" {
+			t.Errorf("GET %s: headers = %v, want the policy and nosniff", path, h)
+		}
+	}
+}
+
+func TestHSTSOnlyBehindProxy(t *testing.T) {
+	for _, trusted := range []bool{false, true} {
+		s, _ := newTestServerWith(t, true, func(c *Config) { c.TrustedProxy = trusted })
+		if got := do(s, "GET", "/setup", nil).Header().Get("Strict-Transport-Security"); (got != "") != trusted {
+			t.Errorf("trusted proxy %v: Strict-Transport-Security = %q", trusted, got)
+		}
+	}
+}
+
+func TestClientAddr(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		trusted bool
+		fwd     []string
+		want    string
+	}{
+		{"direct", false, nil, "192.0.2.1"},
+		{"untrusted header ignored", false, []string{"198.51.100.7"}, "192.0.2.1"},
+		{"proxy without header", true, nil, "192.0.2.1"},
+		{"forged entry skipped", true, []string{"203.0.113.9, 198.51.100.7"}, "198.51.100.7"},
+		{"forged line skipped", true, []string{"203.0.113.9", "198.51.100.7"}, "198.51.100.7"},
+	} {
+		s := &Server{cfg: Config{TrustedProxy: tc.trusted}}
+		req := httptest.NewRequest("POST", "/login", nil) // RemoteAddr 192.0.2.1:1234
+		for _, v := range tc.fwd {
+			req.Header.Add("X-Forwarded-For", v)
+		}
+		if got := s.clientAddr(req); got != tc.want {
+			t.Errorf("%s: clientAddr = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestCrossOriginPostRejected(t *testing.T) {
 	s, _ := newTestServer(t, false)
 	for site, want := range map[string]int{

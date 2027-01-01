@@ -3,6 +3,7 @@ package inventory
 import (
 	"context"
 	"strings"
+	"sync"
 
 	"github.com/moby/moby/client"
 )
@@ -32,6 +33,9 @@ func DialDocker(sock string) (*client.Client, error) {
 type Reader struct {
 	cli  dockerClient
 	host string
+
+	mu   sync.Mutex
+	refs map[string]string // container ID to image name, from the last full read
 }
 
 // NewReader returns a Reader over cli, labeling results with host.
@@ -61,6 +65,7 @@ func (r *Reader) Read(ctx context.Context) (Inventory, error) {
 		return inv, err
 	}
 
+	refs := make(map[string]string, len(list.Items))
 	cache := make(map[string]client.ImageInspectResult)
 	for _, s := range list.Items {
 		c := Container{
@@ -70,6 +75,9 @@ func (r *Reader) Read(ctx context.Context) (Inventory, error) {
 			State:       string(s.State),
 			Labels:      dwLabels(s.Labels),
 			RepoDigests: []string{},
+		}
+		if !isImageID(c.Image) {
+			refs[s.ID] = c.Image
 		}
 		if s.Health != nil {
 			c.Health = string(s.Health.Status)
@@ -96,16 +104,26 @@ func (r *Reader) Read(ctx context.Context) (Inventory, error) {
 		inv.Docker, inv.Containers = DockerUnavailable, []Container{}
 		return inv, err
 	}
+	r.mu.Lock()
+	r.refs = refs
+	r.mu.Unlock()
 	return inv, nil
 }
 
 // imageRef returns the image reference the container was started from. Once its
 // tag moves to a newer image (a pull without recreating the container), the
-// container list reports the bare image ID instead, which no registry knows;
-// the container's own config still holds the name it was run with.
+// container list reports the bare image ID instead, which no registry knows.
+// The name from an earlier read is used first. Inspecting is the fallback, and a
+// socket filter should refuse it, since it returns the container's environment.
 func (r *Reader) imageRef(ctx context.Context, containerID, listed string) string {
-	if !strings.HasPrefix(listed, "sha256:") {
+	if !isImageID(listed) {
 		return listed
+	}
+	r.mu.Lock()
+	known, ok := r.refs[containerID]
+	r.mu.Unlock()
+	if ok {
+		return known
 	}
 	insp, err := r.cli.ContainerInspect(ctx, containerID, client.ContainerInspectOptions{})
 	if err != nil || insp.Container.Config == nil || insp.Container.Config.Image == "" {
@@ -113,6 +131,8 @@ func (r *Reader) imageRef(ctx context.Context, containerID, listed string) strin
 	}
 	return insp.Container.Config.Image
 }
+
+func isImageID(image string) bool { return strings.HasPrefix(image, "sha256:") }
 
 func containerName(names []string) string {
 	if len(names) == 0 {

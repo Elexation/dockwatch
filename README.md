@@ -64,6 +64,23 @@ reaches the port first.
 only and expects the proxy to terminate TLS. Set `DW_TRUSTED_PROXY=true` and point
 `DW_DOMAIN` at the public hostname.
 
+### Limiting Docker access
+
+Mounting the Docker socket gives a container full control of Docker; `:ro` protects only
+the file, not the API. [compose.hub-filter.yml](examples/compose.hub-filter.yml) puts
+[socket-proxy](https://github.com/wollomatic/socket-proxy) in between, which passes only
+the read-only calls DockWatch needs, and drops DockWatch's other privileges:
+
+```
+export DOCKER_GID=$(stat -c %g /var/run/docker.sock)
+docker compose -f compose.hub-filter.yml up -d
+```
+
+On an agent host, add the same `docker-filter` service and volume, and give the agent the
+same `DW_DOCKER_SOCK`, `docker-filter` mount and restrictions. With all capabilities
+dropped, the agent can read `bundle.pem` only if its container user owns the file: `chown`
+it to root, or set `user:` to the owner.
+
 ### Watching other machines
 
 Add one `DW_AGENT_<NAME>_URL` per remote machine to the hub, e.g.

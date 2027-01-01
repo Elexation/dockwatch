@@ -1,0 +1,56 @@
+# DockWatch reaches Docker only through a filter that allows four read-only calls.
+# DOCKER_GID is the group that owns the socket: stat -c %g /var/run/docker.sock
+services:
+  dockwatch:
+    image: dockwatch
+    restart: unless-stopped
+    environment:
+      DW_DOCKER_SOCK: /run/docker-filter/docker.sock
+    volumes:
+      - docker-filter:/run/docker-filter:ro
+      - ./certs:/certs
+      - ./data:/data
+    ports:
+      - "8080:8080"
+    depends_on:
+      - docker-filter
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+
+  # The only container holding the Docker socket. Never allow container inspect:
+  # it returns every container's environment.
+  docker-filter:
+    image: wollomatic/socket-proxy:1.14.0@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
+    restart: unless-stopped
+    user: "65534:${DOCKER_GID:?set DOCKER_GID}"
+    command:
+      - -proxysocketendpoint=/run/docker-filter/docker.sock
+      # Any user may connect; only these two containers can see the file
+      - -proxysocketendpointfilemode=0666
+      - -allowhealthcheck
+      - -allowHEAD=/_ping
+      - -allowGET=(/_ping|/v1\.[0-9]+/(containers/json|images/sha256:[a-f0-9]{64}/json))
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - docker-filter:/run/docker-filter
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    healthcheck:
+      test: ["CMD", "./healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  # Holds only the filter's socket, in memory
+  docker-filter:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=64k,uid=65534,mode=0755,noexec,nosuid,nodev

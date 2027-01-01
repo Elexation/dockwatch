@@ -130,6 +130,31 @@ func TestReadRecoversRefFromImageID(t *testing.T) {
 	}
 }
 
+func TestReadRemembersRefWhenInspectRefused(t *testing.T) {
+	c := summary("web", "nginx:1.27", "sha256:0ld", nil, "")
+	c.ID = "c1"
+	f := &fakeDocker{list: client.ContainerListResult{Items: []container.Summary{c}}}
+	r := NewReader(f, "local")
+	// The name must survive repeated reads, not just the first after the tag moves.
+	for i, listed := range []string{"nginx:1.27", "sha256:0ld", "sha256:0ld"} {
+		f.list.Items[0].Image = listed
+		inv, err := r.Read(context.Background())
+		if err != nil {
+			t.Fatalf("read %d: %v", i, err)
+		}
+		if got := inv.Containers[0].Image; got != "nginx:1.27" {
+			t.Errorf("read %d: Image = %q, want nginx:1.27", i, got)
+		}
+	}
+	f.list.Items = nil
+	if _, err := r.Read(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.refs) != 0 {
+		t.Errorf("refs = %v, want removed containers forgotten", r.refs)
+	}
+}
+
 func TestReadDeadlineMidLoopIsUnavailable(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
